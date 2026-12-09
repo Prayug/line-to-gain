@@ -11,6 +11,7 @@ permissions:
   contents: write
   pages: write
   id-token: write
+  actions: read
 
 concurrency:
   group: pages
@@ -78,6 +79,20 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
+
+      # deploy-pages looks for the artifact once, and a fresh upload can take
+      # a few seconds to be listed; without this the deploy can fail with
+      # "No artifacts named github-pages" even though the upload worked.
+      - name: Wait for the Pages artifact to be listed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for n in $(seq 1 30); do
+            c=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts?name=github-pages" --jq '.total_count' 2>/dev/null || echo 0)
+            if [ "${c:-0}" -gt 0 ]; then echo "listed after $(( (n - 1) * 2 ))s"; exit 0; fi
+            sleep 2
+          done
+          echo "The Pages artifact still isn't listed after 60s"; exit 1
 
       - id: deployment
         uses: actions/deploy-pages@v4
