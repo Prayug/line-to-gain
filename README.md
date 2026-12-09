@@ -9,7 +9,7 @@ Play it at **https://prayug.github.io/line-to-gain/**. Pass one phone around, or
 | Mode | What changes |
 | --- | --- |
 | Classic | Closest to the line wins, over or under |
-| Blind Rank | No line, no draft. Players are revealed one at a time and each one gets locked into a spot on your top 3 to 10 before you see the next. Everyone ranks the same players in the same order; most in the right spot wins, fewest total spots off breaks ties |
+| Blind Rank | No line, no draft. Players are revealed one at a time and each one gets locked into a spot on your top 3 to 10 before you see the next. Everyone ranks the same players in the same order; most in the right spot wins, fewest total spots off breaks ties. Pass one phone, or play on everyone's own phone at the same time (below) |
 | Daily Drive | One fixed challenge a day, identical for everyone |
 | Price Is Right | Closest without going over; overshoot and you bust |
 | RedZone | A 15 to 30 second shot clock on every pick; time out and the commish picks for you |
@@ -19,6 +19,10 @@ Play it at **https://prayug.github.io/line-to-gain/**. Pass one phone around, or
 | Sicko Bowl | Obscure categories and eligibility rules only |
 
 Series can be one round or best of 3, 5 or 7. Every round can be shared as a challenge link that rebuilds the same stat, timeframe, rules and line (in Blind Rank, the same players in the same order).
+
+### Blind Rank on everyone's own phone
+
+Still no server. The host picks **Own phones** and gets a 7-character room code. Friends tap **Join a friend's game** and enter it (or open the invite link), and every phone deals the same lists in the same order from the shared seed. A check digit catches typos and phones on different days' stats. Everyone ranks at once. Locking your board shows a 6-character board code. Friends' codes can only be entered once your own board is locked, a code can't be read as a ranking, and it only fits its own round. Re-joining a round you already played on that phone brings back your locked board.
 
 ## Rounds
 

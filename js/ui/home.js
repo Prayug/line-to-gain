@@ -4,6 +4,7 @@ import { esc, fmt, todayKey } from '../util.js';
 import { fieldSvg, modeArt } from './art.js';
 import { odometer, rollOdometer, badgeFor, avatar } from './components.js';
 import { store } from '../store.js';
+import { joinModal } from './room.js';
 
 // Prompts in the style the game deals, rotating through the ticker.
 const EXAMPLES = [
@@ -23,7 +24,7 @@ const MODE_COLOR = {
 };
 
 // Where an unfinished game picks back up.
-function resumeScreen(r) {
+export function resumeScreen(r) {
   if (r.kind === 'rank') {
     const started = r.turn > 0 || r.boards[0].some(x => x !== null);
     const allFull = r.boards.every(b => b.every(x => x !== null));
@@ -50,6 +51,7 @@ export function render(ctx) {
             ${live ? '<button class="btn btn-xl" data-go="resume">Resume game</button>' : '<button class="btn btn-xl" data-mode="classic">Play now</button>'}
             <button class="btn-ghost" data-mode="daily">Today’s Daily Drive</button>
             ${live ? '<button class="btn-ghost" data-mode="classic">New game</button>' : ''}
+            <button class="btn-quiet" data-go="join">Join a friend’s game</button>
           </div>
         </div>
         <div class="hero-marker" aria-hidden="true">
@@ -108,6 +110,7 @@ export function render(ctx) {
     if (!b) return;
     ctx.sfx.whistle();
     if (b.dataset.go === 'resume') ctx.go(resumeScreen(store.state.match.round));
+    else if (b.dataset.go === 'join') joinModal(ctx);
     else ctx.go('lobby', { mode: b.dataset.mode });
   });
 

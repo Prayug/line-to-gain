@@ -15,6 +15,7 @@ import * as locker from './ui/locker.js';
 import * as rank from './ui/rank.js';
 import * as rankresults from './ui/rankres.js';
 import { showOnboarding } from './ui/onboarding.js';
+import { openRoomLink } from './ui/room.js';
 
 const app = document.getElementById('app');
 const topbar = document.getElementById('topbar');
@@ -105,7 +106,10 @@ async function boot() {
   }
   const params = new URLSearchParams(location.search);
   const code = params.get('c');
-  if (code) {
+  if (params.get('room')) {
+    history.replaceState(null, '', location.pathname);
+    openRoomLink(ctx, params, home.resumeScreen);
+  } else if (code) {
     history.replaceState(null, '', location.pathname);
     go('lobby', { challenge: code });
   } else {

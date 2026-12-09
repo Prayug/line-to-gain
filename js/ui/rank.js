@@ -5,8 +5,10 @@
 import { esc, plural } from '../util.js';
 import { avatar, headshot, teamChip, years, badgeFor, replay } from './components.js';
 import { store } from '../store.js';
-import { placeItem, boardFull } from '../game.js';
+import { placeItem, boardFull, seatsOf, lockRoomBoard, myBoardCode, addFriendBoard, removeFriendBoard } from '../game.js';
+import { prettyCode } from '../engine.js';
 import { themeOf } from './reveal.js';
+import { sendBoard, roomInvite } from './room.js';
 
 export function render(ctx) {
   const { D } = ctx;
@@ -14,7 +16,9 @@ export function render(ctx) {
   const match = store.state.match;
   const r = match.round;
   const team = r.entity === 'team';
-  const P = match.players.length;
+  // Own phones: one board on this phone; friends' boards arrive as codes.
+  const room = !!match.room;
+  const P = room ? 1 : match.players.length;
   const timers = [];
   let busy = false; // ignores taps while the last card auto-places
 
@@ -26,7 +30,7 @@ export function render(ctx) {
           <strong>${esc(r.stat.label)}</strong>
           <span>${esc(r.scope.label)} ${badgeFor(r)} ${r.rules.map(x => `<span class="rule-chip">${esc(x.label)}</span>`).join('')}</span>
         </div>
-        <div class="d-meta">${P > 1 ? match.players.map((p, i) => `<span class="badge" style="background:${p.color}">${esc(p.name)} ${match.wins[i]}</span>`).join('') : ''}<span class="badge">Blind Rank · R${match.roundNo}</span></div>
+        <div class="d-meta">${match.players.length > 1 ? match.players.map((p, i) => `<span class="badge" style="background:${p.color}">${esc(p.name)} ${match.wins[i]}</span>`).join('') : ''}<span class="badge">Blind Rank · R${match.roundNo}</span></div>
         <div class="d-progress"><i id="prog"></i></div>
       </header>
       <section class="rk-stage" id="stage" aria-live="polite"></section>
@@ -87,6 +91,13 @@ export function render(ctx) {
     }
     // Board complete.
     $('#keys').hidden = true;
+    if (room) {
+      // Boards sent by link before this one was locked count now.
+      for (const x of r.pending || []) addFriendBoard(match, x.name, x.code);
+      r.pending = [];
+      renderExchange();
+      return;
+    }
     const last = r.turn === P - 1;
     $('#stage').innerHTML = `<div class="rk-card rk-done" style="--c:${p.color}">
       <p class="kicker">Board locked</p>
@@ -95,6 +106,35 @@ export function render(ctx) {
       <button class="btn btn-xl ${last ? 'btn-yellow' : ''}" id="advance">${last ? 'Reveal the real order' : `Pass to ${esc(match.players[r.turn + 1].name)}`}</button>
     </div>`;
     $('#advance').focus({ preventScroll: true });
+  }
+
+  // Own phones: show this board's code and take friends' codes.
+  function renderExchange(error = '', keep = {}) {
+    lockRoomBoard(match);
+    store.save();
+    const p = match.players[0];
+    const seated = seatsOf(r).slice(1);
+    const waiting = match.players.map((pl, i) => ({ pl, i })).filter(x => x.i > 0 && !seated.includes(x.i));
+    const code = prettyCode(myBoardCode(match));
+    $('#stage').innerHTML = `<div class="rk-card rk-done rk-room" style="--c:${p.color}">
+      <p class="kicker">Board locked · your code</p>
+      <p class="rk-code" aria-label="Your board code ${esc(code.split('').join(' '))}">${esc(code)}</p>
+      <p class="rk-sub">Swap codes with everyone at the same time. A code can’t be read as a ranking, and it only works for this round.</p>
+      <div class="rk-row"><button class="btn-ghost" id="send">Send my code</button><button class="btn-quiet" id="invite">Room ${esc(prettyCode(match.room.code))}</button></div>
+      <h3 class="rk-h">Friends’ boards</h3>
+      ${seated.length ? `<ul class="rk-friends">${seated.map(i => `<li style="--c:${match.players[i].color}">${avatar(match.players[i], D, 'sm')}<b>${esc(match.players[i].name)}</b><span>Board in ✓</span><button class="rm" data-unseat="${i}" aria-label="Remove ${esc(match.players[i].name)}’s board">×</button></li>`).join('')}</ul>` : ''}
+      ${waiting.length ? `<p class="rk-waiting">Waiting on ${waiting.map(x => `<button class="chip" data-who="${esc(x.pl.name)}" style="--c:${x.pl.color}">${esc(x.pl.name)}</button>`).join(' ')}</p>` : ''}
+      <form class="rk-add" id="add" autocomplete="off">
+        <input name="name" placeholder="Friend’s name" maxlength="14" aria-label="Friend’s name" value="${esc(keep.name || (waiting[0]?.pl.name ?? ''))}">
+        <input name="code" placeholder="Their code" maxlength="9" aria-label="Their board code" autocapitalize="characters" spellcheck="false" value="${esc(keep.code || '')}">
+        <button class="btn-quiet" type="submit">Add</button>
+      </form>
+      <p class="warn rk-err" role="alert">${esc(error)}</p>
+      <button class="btn btn-xl ${seated.length ? 'btn-yellow' : ''}" id="advance">${seated.length ? 'Reveal the real order' : 'Reveal solo'}</button>
+      <p class="search-help">${seated.length
+        ? (waiting.length ? `Still waiting on ${waiting.map(x => esc(x.pl.name)).join(', ')}. Anyone without a board sits this round out.` : 'Reveal once everyone’s code is in.')
+        : 'Add a friend’s code to play head to head.'}</p>
+    </div>`;
   }
 
   function render(fresh) {
@@ -145,6 +185,14 @@ export function render(ctx) {
     const slot = e.target.closest('button[data-slot]');
     if (slot && !slot.disabled) { place(Number(slot.dataset.slot)); return; }
     if (e.target.closest('#ready')) { hideCover(); return; }
+    if (room) {
+      const who = e.target.closest('[data-who]');
+      if (who) { const f = $('#add'); f.name.value = who.dataset.who; f.code.focus(); return; }
+      const un = e.target.closest('[data-unseat]');
+      if (un) { removeFriendBoard(match, Number(un.dataset.unseat)); store.save(); renderExchange(); return; }
+      if (e.target.closest('#send')) { sendBoard(match); return; }
+      if (e.target.closest('#invite')) { roomInvite(match); return; }
+    }
     if (e.target.closest('#advance')) {
       if (r.turn < P - 1) {
         r.turn++;
@@ -158,6 +206,17 @@ export function render(ctx) {
         ctx.go('rankresults');
       }
     }
+  });
+
+  root.addEventListener('submit', e => {
+    if (e.target.id !== 'add') return;
+    e.preventDefault();
+    const f = e.target;
+    const res = addFriendBoard(match, f.name.value, f.code.value);
+    if (res.error) { renderExchange(res.error, { name: f.name.value, code: f.code.value }); $('#add [name=code]').focus(); return; }
+    ctx.sfx.lock();
+    store.save();
+    renderExchange();
   });
 
   const onKey = e => {

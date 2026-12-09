@@ -800,3 +800,33 @@ details.more summary { cursor: pointer; color: var(--chalk-dim); font: 700 14px/
   .rk-slot.filled .headshot { width: 32px; height: 32px; }
   .rr-who .nm { white-space: normal; font-size: 19px; line-height: 1; }
 }
+
+/* ---------------------------------------------------------- own-phone rooms */
+.rk-stage:has(.rk-room) { position: static; }
+.rk-room { gap: 8px; }
+.rk-code { margin: 2px 0 4px; padding: 6px 18px; border: 2px dashed var(--c); border-radius: 10px; font: 900 clamp(44px, 6vw, 64px)/1 var(--display); letter-spacing: .08em; font-variant-numeric: tabular-nums; user-select: all; }
+.rk-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.rk-h { margin-top: 10px; font: 800 14px/1 var(--cond); letter-spacing: .14em; text-transform: uppercase; color: var(--chalk-dim); }
+.rk-friends { list-style: none; padding: 0; display: grid; gap: 6px; width: 100%; }
+.rk-friends li { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid color-mix(in srgb, var(--c) 55%, transparent); border-radius: 8px; background: rgba(0, 0, 0, .25); text-align: left; }
+.rk-friends li b { font: 800 18px/1 var(--cond); }
+.rk-friends li span { margin-left: auto; color: var(--good); font: 700 14px/1 var(--cond); }
+.rk-friends .rm { border: 0; background: none; color: var(--chalk-faint); font-size: 20px; line-height: 1; padding: 0 4px; }
+.rk-waiting { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; color: var(--chalk-dim); font: 600 15px/1.2 var(--cond); }
+.rk-waiting .chip { padding: 4px 10px; border: 1px solid var(--c); border-radius: 999px; background: none; color: var(--chalk); font: 700 14px/1 var(--cond); }
+.rk-add, .join-form { display: grid; gap: 8px; width: 100%; }
+.rk-add { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+.rk-add input, .join-form input { width: 100%; min-height: 46px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 6px; background: rgba(0, 0, 0, .35); color: var(--chalk); font: 700 17px/1.2 var(--cond); }
+.rk-add input[name="code"], .join-form input[name="code"] { text-transform: uppercase; letter-spacing: .1em; }
+.rk-add input:focus-visible, .join-form input:focus-visible { outline: 2px solid var(--first-down); outline-offset: 1px; }
+.rk-err:empty { display: none; }
+.rk-err, .join-form .warn { color: var(--danger); font: 700 15px/1.3 var(--cond); }
+.join-form { margin-top: 14px; }
+.join-form label { display: grid; gap: 4px; color: var(--chalk-dim); font: 700 13px/1 var(--cond); letter-spacing: .12em; text-transform: uppercase; }
+.join-form input[type="number"] { max-width: 110px; }
+.join-form .btn { justify-self: start; margin-top: 6px; }
+.join-form .warn:empty { display: none; }
+.room-code-big { margin: 10px 0; font: 900 52px/1 var(--display); letter-spacing: .08em; text-align: center; color: var(--first-down); user-select: all; }
+.room-inline { color: var(--first-down); letter-spacing: .06em; }
+.own-note { grid-column: 1 / -1; display: grid; gap: 8px; justify-items: start; }
+@media (max-width: 520px) { .rk-add { grid-template-columns: 1fr 1fr; } .rk-add button { grid-column: 1 / -1; } }

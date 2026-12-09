@@ -1,10 +1,11 @@
 import { MODES, MODE_ORDER, PACKS, DIFFICULTIES, STATS, TEAM_STATS, RANK_SIZES } from '../catalog.js';
-import { decodeChallenge, MAX_EACH } from '../engine.js';
+import { decodeChallenge, MAX_EACH, createRoom } from '../engine.js';
 import { esc, clamp } from '../util.js';
 import { modeArt, packIcon } from './art.js';
 import { avatar } from './components.js';
 import { store, PLAYER_COLORS, peekProfile, avgPct } from '../store.js';
 import { newMatch, nextRound } from '../game.js';
+import { joinModal } from './room.js';
 
 const MAX_PLAYERS = 6;
 
@@ -51,12 +52,17 @@ export function render(ctx, opts = {}) {
     head.innerHTML = `${modeArt(L.mode)}<div><p class="kicker">Game lobby</p><h1>${esc(mode.name)}</h1><p>${esc(mode.blurb)}</p></div>`;
   }
 
+  // Blind Rank on everyone's own phone: this lobby only sets up this phone.
+  const ownPhones = () => MODES[L.mode].rank && !challenge && L.rankPlay === 'own';
+
   function renderSlots() {
-    slots.innerHTML = L.players.map((p, i) => {
+    const own = ownPhones();
+    const shown = own ? L.players.slice(0, 1) : L.players;
+    slots.innerHTML = shown.map((p, i) => {
       const prof = peekProfile(p.name);
       const rec = prof && prof.rounds ? `${prof.wins}–${prof.losses}${prof.ties ? `–${prof.ties}` : ''} lifetime · ${avgPct(prof)}% avg off` : 'New to the league';
       return `<div class="slot" style="--c:${p.color}">
-        ${L.players.length > 1 ? `<button class="rm" data-rm="${i}" aria-label="Remove ${esc(p.name || `player ${i + 1}`)}">×</button>` : ''}
+        ${shown.length > 1 ? `<button class="rm" data-rm="${i}" aria-label="Remove ${esc(p.name || `player ${i + 1}`)}">×</button>` : ''}
         <div class="slot-top">${avatar(p, D, 'lg')}<input type="text" data-name="${i}" value="${esc(p.name)}" placeholder="Player ${i + 1}" maxlength="14" list="known" aria-label="Player ${i + 1} name" autocomplete="off"></div>
         <div class="swatches" role="group" aria-label="Color">${PLAYER_COLORS.map(c => `<button data-color="${i}" data-c="${c}" style="--sw:${c}" aria-label="Color ${c}" aria-pressed="${p.color === c}"></button>`).join('')}</div>
         <select data-team="${i}" aria-label="Favorite team for the helmet">
@@ -65,8 +71,10 @@ export function render(ctx, opts = {}) {
         </select>
         <p class="record">${esc(rec)}</p>
       </div>`;
-    }).join('') + (L.players.length < MAX_PLAYERS ? '<button class="slot-add" data-add>+ Add a player</button>' : '');
-    root.querySelector('#pcount').textContent = L.players.length === 1 ? 'Solo vs the line' : `${L.players.length} players`;
+    }).join('') + (own
+      ? '<p class="search-help own-note">Friends join on their own phones with the room code you get when you kick off. <button class="btn-quiet" data-join>Joining a friend’s game instead?</button></p>'
+      : L.players.length < MAX_PLAYERS ? '<button class="slot-add" data-add>+ Add a player</button>' : '');
+    root.querySelector('#pcount').textContent = own ? 'On this phone' : L.players.length === 1 ? 'Solo vs the line' : `${L.players.length} players`;
   }
 
   function seg(group, items, current) {
@@ -93,10 +101,15 @@ export function render(ctx, opts = {}) {
         parts.push(`<div class="cfg-group"><h3>Series</h3>${seg('series', [[1, 'One round'], [3, 'Best of 3'], [5, 'Best of 5'], [7, 'Best of 7']], L.series)}</div>`);
       }
     }
+    if (mode.rank && !challenge) {
+      parts.push(`<div class="cfg-group"><h3>How are you playing?</h3>${seg('play', [['pass', 'Pass one phone', 'Take turns, others look away'], ['own', 'Own phones', 'Everyone ranks at the same time']], L.rankPlay || 'pass')}</div>`);
+    }
     if (mode.rank) {
       const size = challenge ? challenge.info.n : (L.rankSize ?? 5);
       parts.push(`<div class="cfg-group"><h3>Players to rank</h3>${fixed ? `<p class="kicker" style="text-transform:none;letter-spacing:.04em;font-size:15px">${size} players, set by the challenge.</p>` : seg('rank', [...RANK_SIZES.map(n => [n, String(n)]), ['random', 'Random', '4 to 7']], size)}
-        <p class="search-help" style="margin-top:8px">Each player is revealed one at a time and locked into a spot before the next appears. Everyone ranks the same list, in the same order, on their own turn.</p></div>`);
+        <p class="search-help" style="margin-top:8px">Each player is revealed one at a time and locked into a spot before the next appears. ${ownPhones()
+          ? 'Everyone gets the same list in the same order on their own phone, and swaps a short board code at the end. Nobody sees anyone else’s board.'
+          : 'Everyone ranks the same list, in the same order, on their own turn.'}</p></div>`);
     } else {
       parts.push(`<div class="cfg-group"><h3>Draft order</h3>${seg('style', [['snake', 'Snake', 'Order flips each round'], ['normal', 'Normal', 'Same order every round']], L.style)}</div>`);
     }
@@ -133,7 +146,7 @@ export function render(ctx, opts = {}) {
     else if (challenge) text = `<b>Challenge</b> · ${esc(challengeTitle(challenge.info))} · ${challenge.info.n} ${mode.rank ? 'to rank' : 'each'} · ${L.players.length} ${L.players.length === 1 ? 'player' : 'players'}`;
     else if (mode.rank) {
       const size = L.rankSize ?? 5;
-      text = `<b>Blind Rank</b> · ${esc(diff.name)} · ${L.series === 1 ? 'one round' : `best of ${L.series}`} · rank ${size === 'random' ? '4–7' : size} players · ${packs.map(id => PACKS.find(p => p.id === id).name).join(', ')}`;
+      text = `<b>Blind Rank</b> · ${esc(diff.name)} · ${L.series === 1 ? 'one round' : `best of ${L.series}`} · rank ${size === 'random' ? '4–7' : size} players · ${ownPhones() ? 'everyone on their own phone · ' : ''}${packs.map(id => PACKS.find(p => p.id === id).name).join(', ')}`;
     }
     else {
       const len = L.mode === 'gauntlet' ? '5 rounds, getting harder' : L.series === 1 ? 'one round' : `best of ${L.series}`;
@@ -186,6 +199,8 @@ export function render(ctx, opts = {}) {
     } else if (d.series) { L.series = Number(d.series); renderCfg(); }
     else if (d.style) { L.style = d.style; renderCfg(); }
     else if (d.rank) { L.rankSize = d.rank === 'random' ? 'random' : Number(d.rank); renderCfg(); }
+    else if (d.play) { L.rankPlay = d.play; renderSlots(); renderCfg(); }
+    else if (d.join !== undefined) { joinModal(ctx); return; }
     else if (d.pick) { L.pickSeconds = Number(d.pick); renderCfg(); }
     else if (d.bank) { L.bankSeconds = Number(d.bank); renderCfg(); }
     else if (d.scoring) { L.scoring = d.scoring; renderCfg(); }
@@ -206,6 +221,17 @@ export function render(ctx, opts = {}) {
     btn.disabled = true;
     btn.textContent = 'Setting the line…';
     try {
+      if (ownPhones()) {
+        btn.textContent = 'Opening the room…';
+        const room = await createRoom(D, { size: L.rankSize ?? 5, difficulty: L.difficulty, packs: L.packs, series: L.series });
+        const match = newMatch({ ...L, players: L.players.slice(0, 1) }, { mode: L.mode, room });
+        store.state.match = match;
+        await nextRound(D, match);
+        store.save();
+        ctx.sfx.whistle();
+        ctx.go('reveal');
+        return;
+      }
       const match = newMatch(L, { mode: L.mode, challenge: challenge?.code });
       store.state.match = match;
       await nextRound(D, match);

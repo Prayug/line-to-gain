@@ -4,6 +4,8 @@ import { groupIcon, playDiagram } from './art.js';
 import { scorebug, badgeFor, odometer, rollOdometer, REDUCED } from './components.js';
 import { store } from '../store.js';
 import { nextRound } from '../game.js';
+import { prettyCode } from '../engine.js';
+import { roomInvite } from './room.js';
 
 const THEME = {
   pass: '#7ec8ff', rush: '#ff8a3d', rec: '#3ee0b0', skill: '#ffd23a', def: '#c9a0ff',
@@ -32,7 +34,8 @@ export function render(ctx) {
   const animate = !r.revealSeen && !REDUCED;
   const mode = MODES[match.mode];
   const first = match.players[r.order[0]];
-  const fixed = match.mode === 'daily' || (match.challenge && match.roundNo === 1);
+  // Own-phone rooms can't re-spin: every phone has to deal the same list.
+  const fixed = match.mode === 'daily' || (match.challenge && match.roundNo === 1) || !!match.room;
   const roundTag = match.mode === 'daily'
     ? `Daily Drive · ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`
     : match.mode === 'gauntlet' ? `Gauntlet · Round ${match.roundNo} of 5`
@@ -65,11 +68,11 @@ export function render(ctx) {
               <div class="chain"></div>
             </div>
             ${rank ? `<div class="count seq" id="s5"><b>1</b><span>= the most ${esc(r.stat.many)}</span></div>
-            <p class="order-line seq" id="s6">${r.P > 1 ? `Everyone ranks the same ${r.n} players in the same order. <b style="color:${match.players[0].color}">${esc(match.players[0].name)}</b> goes first, others look away.` : `Solo · ${r.n} players, revealed one at a time · no take-backs`}</p>` : `<div class="count seq" id="s5"><b>${r.n}</b><span>${plural(r.n, 'player', 'players')} each</span></div>
+            <p class="order-line seq" id="s6">${match.room ? `Everyone ranks on their own phone, at the same time. Room <b class="room-inline">${esc(prettyCode(match.room.code))}</b> · round ${match.roundNo}` : r.P > 1 ? `Everyone ranks the same ${r.n} players in the same order. <b style="color:${match.players[0].color}">${esc(match.players[0].name)}</b> goes first, others look away.` : `Solo · ${r.n} players, revealed one at a time · no take-backs`}</p>` : `<div class="count seq" id="s5"><b>${r.n}</b><span>${plural(r.n, 'player', 'players')} each</span></div>
             <p class="order-line seq" id="s6">${r.P > 1 ? `${r.style === 'snake' ? 'Snake' : 'Normal'} draft · ${r.order.length} picks · <b style="color:${first.color}">${esc(first.name)}</b> picks first` : `Solo · ${r.n} picks · ${r.scoring === 'under' ? 'get close without going over' : 'get as close as you can'}`}${r.timer ? ` · ${r.timer.kind === 'pick' ? `${r.timer.seconds}s per pick` : `${Math.round(r.timer.banks[0] / 1000)}s on each clock`}` : ''}</p>`}
             <div class="reveal-actions seq" id="s7">
               <button class="btn btn-xl" id="go" ${animate ? 'disabled' : ''}>${rank ? 'Start ranking' : 'Start the draft'}</button>
-              ${fixed ? '' : '<button class="btn-ghost" id="reroll">Spin again</button>'}
+              ${match.room ? '<button class="btn-ghost" id="invite">Invite friends</button>' : fixed ? '' : '<button class="btn-ghost" id="reroll">Spin again</button>'}
             </div>
             ${animate ? '<p class="skip-hint" id="skip">Tap anywhere to skip</p>' : ''}
           </div>
@@ -145,6 +148,7 @@ export function render(ctx) {
     store.save();
     ctx.go(rank ? 'rank' : 'draft');
   });
+  root.querySelector('#invite')?.addEventListener('click', () => roomInvite(match));
   root.querySelector('#reroll')?.addEventListener('click', async e => {
     const b = e.currentTarget;
     b.disabled = true;

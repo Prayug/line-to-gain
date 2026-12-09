@@ -1,7 +1,7 @@
 // Round generation, eligibility and scoring. Pure functions over the data
 // object from data.js, so the same code runs in the browser and in tests.
 
-import { STATS, TEAM_STATS, ALL_TIME_STATS, SCOPE_KINDS, RESTRICTIONS, PACKS, DIFFICULTIES, MODES } from './catalog.js';
+import { STATS, TEAM_STATS, ALL_TIME_STATS, SCOPE_KINDS, RESTRICTIONS, PACKS, DIFFICULTIES, MODES, RANK_SIZES } from './catalog.js';
 import { FRANCHISES } from './data.js';
 import { r1, makeRng, hashSeed, b64urlEncode, b64urlDecode, uid } from './util.js';
 
@@ -571,4 +571,163 @@ function rebuildScope(D, o) {
   const form = { season: 'season:any', post: 'post:any', decade: 'decade', franchise: 'franchise' }[o.k] || o.k;
   const s = resolveScope(form, D, fake);
   return { ...s, id: o.sc };
+}
+
+// ---------------------------------------------------------------- own-phone rooms
+// Blind Rank with everyone on their own phone, no server. A short room code
+// rebuilds the same lists on every phone (same seed, same stats), and once a
+// board is locked its board code carries it to the other phones. A board
+// code is scrambled with the round's players, so it can't be read by eye,
+// and it only fits the round it came from.
+
+const B32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'; // Crockford: no I, L, O or U
+const ROOM_SIZES = [...RANK_SIZES, 'random'];
+const DIFF_IDS = Object.keys(DIFFICULTIES);
+const ROOM_SERIES = [1, 3, 5, 7];
+const FACT = [1, 1, 2, 6, 24, 120, 720, 5040, 40320, 362880, 3628800];
+
+function toB32(v, len) {
+  let out = '';
+  for (let i = 0; i < len; i++) { out = B32[v % 32] + out; v = Math.floor(v / 32); }
+  return out;
+}
+
+function fromB32(text) {
+  let v = 0;
+  for (const ch of text) {
+    const d = B32.indexOf(ch);
+    if (d < 0) return null;
+    v = v * 32 + d;
+  }
+  return v;
+}
+
+// Forgiving input: lower case, dashes and spaces, I/L for 1 and O for 0.
+export function cleanCode(text) {
+  return String(text || '').toUpperCase().replace(/[IL]/g, '1').replace(/O/g, '0').replace(/[^0-9A-Z]/g, '');
+}
+
+export function prettyCode(code) {
+  const half = Math.ceil(code.length / 2);
+  return `${code.slice(0, half)}-${code.slice(half)}`;
+}
+
+const itemKey = round => round.items.map(x => x.id).join(',');
+
+// Six bits that tie a room code to the list it makes, so a typo or a phone
+// on different stats is caught instead of dealing a different list.
+export function roomCheck(round) {
+  return hashSeed(`room|${itemKey(round)}`) % 64;
+}
+
+export function encodeRoom(room, check) {
+  const size = ROOM_SIZES.indexOf(room.size);
+  const diff = DIFF_IDS.indexOf(room.difficulty);
+  const series = ROOM_SERIES.indexOf(room.series);
+  if (size < 0 || diff < 0 || series < 0) throw new Error('These settings can’t make a room');
+  const packs = PACKS.reduce((m, p, i) => m + (room.packs.includes(p.id) ? 2 ** i : 0), 0);
+  let v = room.seed % 65536;
+  v = v * 8 + size;
+  v = v * 4 + diff;
+  v = v * 64 + packs;
+  v = v * 4 + series;
+  v = v * 64 + check;
+  return toB32(v, 7);
+}
+
+export function decodeRoom(text) {
+  const code = cleanCode(text);
+  const bad = new Error('That isn’t a room code. Room codes are 7 letters and numbers, like K7F2-QM8.');
+  if (code.length !== 7) throw bad;
+  let v = fromB32(code);
+  if (v === null) throw bad;
+  const take = k => { const x = v % k; v = Math.floor(v / k); return x; };
+  const check = take(64);
+  const series = ROOM_SERIES[take(4)];
+  const mask = take(64);
+  const difficulty = DIFF_IDS[take(4)];
+  const size = ROOM_SIZES[take(8)];
+  const seed = v;
+  const packs = PACKS.filter((_, i) => Math.floor(mask / 2 ** i) % 2).map(p => p.id);
+  if (size === undefined || !difficulty || !packs.length) throw bad;
+  return { code, seed, size, difficulty, packs, series, check };
+}
+
+export function roomConfig(room) {
+  return {
+    mode: 'blindrank', difficulty: room.difficulty, packs: room.packs, P: 1,
+    each: room.size === 'random' ? [4, 7] : [room.size, room.size], style: 'snake', first: 0,
+  };
+}
+
+// Round k of a room: the same list, in the same order, on every phone.
+export async function roomRound(D, room, k) {
+  return generateRound(D, roomConfig(room), makeRng(hashSeed(`line-to-gain/room/${room.seed}/${k}`)), null);
+}
+
+export async function createRoom(D, settings, seed = Math.floor(Math.random() * 65536)) {
+  const room = { ...settings, seed };
+  const first = await roomRound(D, room, 1);
+  room.code = encodeRoom(room, roomCheck(first));
+  return room;
+}
+
+export async function joinRoom(D, text) {
+  const room = decodeRoom(text);
+  let first = null;
+  try { first = await roomRound(D, room, 1); } catch { /* checked below */ }
+  if (!first || roomCheck(first) !== room.check) {
+    throw new Error('That code doesn’t match a game. Check it, and make sure both phones have today’s stats (reload the page).');
+  }
+  const { check, ...rest } = room;
+  return rest;
+}
+
+function permIndex(perm) {
+  const left = perm.map((_, i) => i);
+  let idx = 0;
+  perm.forEach((x, i) => {
+    const k = left.indexOf(x);
+    idx += k * FACT[perm.length - 1 - i];
+    left.splice(k, 1);
+  });
+  return idx;
+}
+
+function permAt(idx, n) {
+  const left = Array.from({ length: n }, (_, i) => i);
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const f = FACT[n - 1 - i];
+    out.push(left.splice(Math.floor(idx / f), 1)[0]);
+    idx %= f;
+  }
+  return out;
+}
+
+// A locked board as six characters (spot -> item index, a permutation).
+export function boardCode(round, board) {
+  const total = FACT[round.n];
+  const key = itemKey(round);
+  const idx = permIndex(board);
+  const enc = (idx + (hashSeed(`mask|${key}`) % total)) % total;
+  const base = total * 256;
+  // Spread short lists over the whole code space, so codes don't start 000.
+  const pad = hashSeed(`pad|${key}|${idx}`) % Math.floor(32 ** 6 / base);
+  return toB32(enc * 256 + (hashSeed(`board|${key}|${idx}`) % 256) + base * pad, 6);
+}
+
+// The board behind a code, or null when it doesn't fit this round.
+export function readBoardCode(round, text) {
+  const code = cleanCode(text);
+  if (code.length !== 6) return null;
+  const raw = fromB32(code);
+  if (raw === null) return null;
+  const total = FACT[round.n];
+  const key = itemKey(round);
+  const v = raw % (total * 256);
+  const enc = Math.floor(v / 256);
+  const idx = (enc - (hashSeed(`mask|${key}`) % total) + total) % total;
+  if (hashSeed(`board|${key}|${idx}`) % 256 !== v % 256) return null;
+  return permAt(idx, round.n);
 }
