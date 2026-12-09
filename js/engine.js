@@ -97,7 +97,8 @@ export function resolveScope(form, D, rng, opts = {}) {
 // round says so instead of calling it a career total.
 function relabelForStat(scope, statId) {
   if (scope.kind === 'career' && !ALL_TIME_STATS.has(statId)) {
-    return { ...scope, label: 'Since 1999', sub: 'Regular-season games since 1999' };
+    const post = STATS[statId]?.badge === 'Postseason';
+    return { ...scope, label: 'Since 1999', sub: post ? 'Playoff games since 1999' : 'Regular-season games since 1999' };
   }
   if (scope.kind === 'honors') {
     const sub = statId === 'rings' ? 'Titles won from the 1999 season on' : 'Players drafted since 1980';
@@ -156,8 +157,9 @@ function ruleParam(id, D, rng) {
 
 // Build a round from a fully specified spec. Returns null when the pool can't
 // support the draft (too few players with the stat).
-export async function buildRound(D, spec, rng) {
-  if (spec.entity === 'team') return buildTeamRound(D, spec, rng);
+// Everyone eligible for a spec with a positive value, best first.
+// unrestricted counts the pool before eligibility rules narrow it.
+async function playerPool(D, spec) {
   const statDef = STATS[spec.stat];
   const scope = await D.scope(spec.scope.id);
   if (!scope.has(statDef.parts ? statDef.parts[0] : spec.stat)) return null;
@@ -174,6 +176,48 @@ export async function buildRound(D, spec, rng) {
     if (tests.every(t => t.test(p, t.param))) pool.push([p, v]);
   }
   pool.sort((a, b) => b[1] - a[1]);
+  return { pool, unrestricted, statDef, cover };
+}
+
+function playerLabels(D, spec, statDef, cover) {
+  return {
+    stat: { id: spec.stat, label: statDef.label, one: statDef.one, many: statDef.many, note: statDef.note || '' },
+    scope: relabelForStat(spec.scope, spec.stat),
+    badge: statDef.badge || SCOPE_KINDS[spec.scope.kind].badge,
+    rules: spec.rules.map(r => ({ ...r, label: ruleText(r, D), fail: ruleText(r, D, 'fail'), note: RESTRICTIONS[r.id].note || '' })),
+    coverage: cover ? cover.why : '',
+  };
+}
+
+function teamValues(D, spec) {
+  const def = TEAM_STATS[spec.stat];
+  const y = spec.scope.param;
+  return D.teams.map(t => {
+    let v;
+    if (def.season) {
+      const rec = D.teamSeasons[String(y)]?.[t.id];
+      v = rec ? { season_wins: rec[0], season_pf: rec[1], season_pa: rec[2] }[spec.stat] : 0;
+    } else v = D.teamStats[spec.stat]?.[t.id] || 0;
+    return [t, v];
+  });
+}
+
+function teamLabels(spec) {
+  const def = TEAM_STATS[spec.stat];
+  return {
+    stat: { id: spec.stat, label: def.label.replace('{Y}', spec.scope.param), one: def.one, many: def.many, note: def.note || '' },
+    scope: { ...spec.scope, sub: spec.scope.sub || 'Regular-season and playoff games from 1999 on, plus Super Bowl and playoff history from Wikipedia' },
+    badge: SCOPE_KINDS.team.badge,
+    rules: [],
+    coverage: '',
+  };
+}
+
+export async function buildRound(D, spec, rng) {
+  if (spec.entity === 'team') return buildTeamRound(D, spec, rng);
+  const found = await playerPool(D, spec);
+  if (!found) return null;
+  const { pool, unrestricted, statDef, cover } = found;
   const banned = pool.slice(0, spec.ban || 0);
   const open = pool.slice(banned.length);
   const need = Math.ceil(spec.n * (spec.capacityFor || spec.P) * SLACK);
@@ -190,13 +234,8 @@ export async function buildRound(D, spec, rng) {
     const total = rng.shuffle(open.slice(0, K)).slice(0, spec.n).reduce((s, [, v]) => s + v, 0);
     target = niceTarget(total);
   }
-  const scopeLabels = relabelForStat(spec.scope, spec.stat);
   return finish(D, spec, rng, {
-    stat: { id: spec.stat, label: statDef.label, one: statDef.one, many: statDef.many, note: statDef.note || '' },
-    scope: scopeLabels,
-    badge: SCOPE_KINDS[spec.scope.kind].badge,
-    rules: spec.rules.map(r => ({ ...r, label: ruleText(r, D), fail: ruleText(r, D, 'fail'), note: RESTRICTIONS[r.id].note || '' })),
-    coverage: cover ? cover.why : '',
+    ...playerLabels(D, spec, statDef, cover),
     target,
     values: Object.fromEntries(open.map(([p, v]) => [p.id, v])),
     banned: banned.map(([p]) => ({ id: p.id, name: p.name, pos: p.pos })),
@@ -205,16 +244,7 @@ export async function buildRound(D, spec, rng) {
 }
 
 function buildTeamRound(D, spec, rng) {
-  const def = TEAM_STATS[spec.stat];
-  const y = spec.scope.param;
-  const vals = D.teams.map(t => {
-    let v;
-    if (def.season) {
-      const rec = D.teamSeasons[String(y)]?.[t.id];
-      v = rec ? { season_wins: rec[0], season_pf: rec[1], season_pa: rec[2] }[spec.stat] : 0;
-    } else v = D.teamStats[spec.stat]?.[t.id] || 0;
-    return [t, v];
-  });
+  const vals = teamValues(D, spec);
   const pool = vals.filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   const banned = pool.slice(0, spec.ban ? Math.min(spec.ban, 4) : 0);
   const open = pool.slice(banned.length);
@@ -222,16 +252,125 @@ function buildTeamRound(D, spec, rng) {
   if (open.length < need) return null;
   const target = spec.target || niceTarget(rng.shuffle(open).slice(0, spec.n).reduce((s, [, v]) => s + v, 0));
   return finish(D, spec, rng, {
-    stat: { id: spec.stat, label: def.label.replace('{Y}', y), one: def.one, many: def.many, note: def.note || '' },
-    scope: { ...spec.scope, sub: spec.scope.sub || 'Regular-season and playoff games from 1999 on, plus Super Bowl and playoff history from Wikipedia' },
-    badge: SCOPE_KINDS.team.badge,
-    rules: [],
-    coverage: '',
+    ...teamLabels(spec),
     target,
     values: Object.fromEntries(vals.map(([t, v]) => [t.id, v])), // every franchise is eligible, zeros included
     banned: banned.map(([t]) => ({ id: t.id, name: t.name, pos: 'TEAM' })),
     depth: open.length,
   });
+}
+
+// ---------------------------------------------------------------- blind rank
+
+// How far apart neighbouring values must be, by difficulty: a Rookie list is
+// clearly spread out, a Hall of Fame list can be separated by a hair.
+const RANK_GAP = { rookie: 0.08, pro: 0.04, allpro: 0.025, hof: 0.012 };
+
+function spacedEnough(sorted, gap) {
+  for (let i = 0; i < sorted.length - 1; i++) {
+    const a = sorted[i][1];
+    const b = sorted[i + 1][1];
+    if (a === b || a - b < gap * a) return false;
+  }
+  return true;
+}
+
+// Pick N players from the "decently gettable" band (the same depth targets
+// are drawn from, so a mix of stars and solid starters, not just the top N),
+// with no ties and enough room between neighbours to know the order.
+export function pickRankSet(open, N, K, gap, rng) {
+  const band = open.slice(0, Math.min(open.length, K));
+  if (band.length < N) return null;
+  // Lean toward the top of the band (names people know) without locking
+  // the list to the leaders: rank r is drawn with weight 1/sqrt(r + 3).
+  const draw = () => {
+    const left = band.map((x, r) => ({ x, w: 1 / Math.sqrt(r + 3) }));
+    const out = [];
+    while (out.length < N) {
+      const pick = rng.weighted(left, c => c.w);
+      out.push(pick.x);
+      left.splice(left.indexOf(pick), 1);
+    }
+    return out.sort((a, b) => b[1] - a[1]);
+  };
+  for (let t = 0; t < 400; t++) {
+    const set = draw();
+    if (spacedEnough(set, gap)) return set;
+  }
+  for (let t = 0; t < 200; t++) { // tight band: settle for no ties
+    const set = draw();
+    if (spacedEnough(set, 0)) return set;
+  }
+  return null;
+}
+
+function rankRound(D, spec, rng, labels, set, depth) {
+  const items = (spec.order ? spec.order.map(id => set.find(([p]) => p.id === id)) : rng.shuffle(set))
+    .map(([p, v]) => ({ id: p.id, name: p.name, pos: spec.entity === 'team' ? 'TEAM' : p.pos, value: v }));
+  return finish(D, spec, rng, {
+    ...labels,
+    kind: 'rank',
+    target: 0,
+    values: Object.fromEntries(set.map(([p, v]) => [p.id, v])),
+    banned: [],
+    depth,
+    items, // reveal order, the same for every player
+    actual: [...set].sort((a, b) => b[1] - a[1]).map(([p]) => p.id),
+    boards: Array.from({ length: spec.P }, () => Array(spec.n).fill(null)), // slot -> item index
+    turn: 0,
+  });
+}
+
+export async function buildRankRound(D, spec, rng) {
+  let open;
+  let labels;
+  let share = 1;
+  let statDepth;
+  if (spec.entity === 'team') {
+    open = teamValues(D, spec).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+    labels = teamLabels(spec);
+    statDepth = 32;
+  } else {
+    const found = await playerPool(D, spec);
+    if (!found) return null;
+    open = found.pool;
+    share = Math.min(1, open.length / Math.max(1, found.unrestricted));
+    labels = playerLabels(D, spec, found.statDef, found.cover);
+    statDepth = found.statDef.depth * (SCOPE_KINDS[spec.scope.kind]?.depth || 1);
+  }
+  const N = spec.n;
+  if (open.length < N + 2) return null;
+  if (spec.order) {
+    const set = spec.order.map(id => open.find(([p]) => p.id === id)).filter(Boolean);
+    return set.length === spec.order.length ? rankRound(D, spec, rng, labels, set, open.length) : null;
+  }
+  const K = Math.min(open.length, Math.max(N * 2, N + 3, Math.round(statDepth * (spec.depthMult || 1) * share)));
+  const set = pickRankSet(open, N, K, RANK_GAP[spec.difficulty] ?? RANK_GAP.pro, rng);
+  return set ? rankRound(D, spec, rng, labels, set, open.length) : null;
+}
+
+// Points: a player in the exact right slot. Tiebreak: fewer total spots off.
+export function rankStandings(round) {
+  const N = round.n;
+  const rows = round.boards.map((board, i) => {
+    let correct = 0;
+    let spotsOff = 0;
+    board.forEach((itemIdx, slot) => {
+      if (itemIdx === null || itemIdx === undefined) return;
+      const real = round.actual.indexOf(round.items[itemIdx].id);
+      if (real === slot) correct++;
+      spotsOff += Math.abs(real - slot);
+    });
+    return { i, correct, spotsOff, board };
+  });
+  const key = r => (N - r.correct) * 1000 + r.spotsOff;
+  const ranked = [...rows].sort((a, b) => key(a) - key(b));
+  const top = key(ranked[0]);
+  const winners = ranked.filter(r => key(r) === top).map(r => r.i);
+  let place = 0;
+  ranked.forEach((r, n) => { if (n === 0 || key(r) !== key(ranked[n - 1])) place = n + 1; r.place = place; });
+  const tiebreak = ranked.length > 1 && ranked[0].correct === ranked[1].correct && key(ranked[0]) !== key(ranked[1]);
+  return { rows, ranked, winners, tiebreak };
 }
 
 function finish(D, spec, rng, built) {
@@ -267,7 +406,8 @@ export async function generateRound(D, cfg, rng, previous) {
   const diff = DIFFICULTIES[cfg.difficulty] || DIFFICULTIES.pro;
   const packIds = mode.packs || cfg.packs;
   const tierCap = cfg.tierCap || diff.tier;
-  const restrictChance = cfg.restrictChance ?? diff.restrict;
+  // Blind Rank lists stay gettable: rules that thin the pool show up less.
+  const restrictChance = (cfg.restrictChance ?? diff.restrict) * (mode.rank ? 0.5 : 1);
   const rules = [];
   for (const pack of PACKS) {
     if (!packIds.includes(pack.id)) continue;
@@ -301,13 +441,13 @@ export async function generateRound(D, cfg, rng, previous) {
       ban: mode.ban ? Math.max(3, Math.min(8, n + 2)) : 0,
       depthMult: diff.depth, style: cfg.style, first: cfg.first || 0,
     };
-    const round = await buildRound(D, spec, rng);
+    const round = mode.rank ? await buildRankRound(D, spec, rng) : await buildRound(D, spec, rng);
     if (round) {
       round.key = key;
       return round;
     }
   }
-  throw new Error('Couldn’t find a round deep enough for this many picks. Try fewer players each.');
+  throw new Error(mode.rank ? 'Couldn’t find a list that size for these settings. Try a shorter list.' : 'Couldn’t find a round deep enough for this many picks. Try fewer players each.');
 }
 
 export function dailyRng(dateKey) {
@@ -398,12 +538,13 @@ export function encodeChallenge(round) {
     v: 1, m: round.mode, e: s.entity, k: scope.kind, sc: scope.id, sp: scope.param, st: s.stat,
     r: s.rules.map(r => [r.id, r.param ?? null]), b: s.ban, n: round.n, T: round.target,
   };
+  if (round.kind === 'rank') o.rk = round.items.map(x => x.id); // same players, same reveal order
   return b64urlEncode(JSON.stringify(o));
 }
 
 export function decodeChallenge(code) {
   const o = JSON.parse(b64urlDecode(code.trim()));
-  if (o.v !== 1 || !o.sc || !o.st || !o.T) throw new Error('Not a Line to Gain challenge code');
+  if (o.v !== 1 || !o.sc || !o.st || !(o.T || o.rk)) throw new Error('Not a Line to Gain challenge code');
   return o;
 }
 
@@ -414,10 +555,11 @@ export async function roundFromChallenge(D, code, P, style, first = 0) {
   let scope;
   if (o.e === 'team') scope = o.k === 'team' && o.sp ? { id: o.sc, kind: 'team', param: o.sp, label: `${o.sp} season`, sub: 'Regular season' } : { id: 'team', kind: 'team', label: 'Franchise history', sub: '' };
   else scope = rebuildScope(D, o);
-  const round = await buildRound(D, {
+  const spec = {
     entity: o.e, scope, stat: o.st, rules: o.r.map(([id, param]) => ({ id, param: param ?? undefined })),
-    n: o.n, P, capacityFor: 1, mode: o.m, ban: o.b, target: o.T, style, first,
-  }, rng);
+    n: o.n, P, capacityFor: 1, mode: o.m, ban: o.b, target: o.T, style, first, order: o.rk,
+  };
+  const round = o.rk ? await buildRankRound(D, spec, rng) : await buildRound(D, spec, rng);
   if (!round) throw new Error('That challenge doesn’t fit the current data');
   round.key = `challenge|${code}`;
   round.challenge = code;

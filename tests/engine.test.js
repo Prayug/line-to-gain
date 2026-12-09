@@ -153,10 +153,19 @@ test('labels match the games behind them', async () => {
   for (let k = 0; k < 40; k++) {
     const r = await generateRound(D, { mode: 'classic', difficulty: 'hof', packs: PACKS.map(p => p.id), P: 2, each: [2, 4], style: 'snake' }, rng, null);
     const kind = r.scope.kind;
-    if (['post', 'postcareer'].includes(kind)) assert.equal(r.badge, 'Postseason');
-    if (['season', 'decade', 'career', 'peak', 'bestgame', 'rookie', 'final', 'franchise'].includes(kind)) assert.equal(r.badge, 'Regular season');
+    if (['post', 'postcareer'].includes(kind) || STATS[r.stat.id]?.badge === 'Postseason') assert.equal(r.badge, 'Postseason');
+    else if (['season', 'decade', 'career', 'peak', 'bestgame', 'rookie', 'final', 'franchise'].includes(kind)) assert.equal(r.badge, 'Regular season');
     if (kind === 'career' && !['pass_yds', 'pass_td', 'rush_yds', 'rush_td', 'rec_yds', 'rec_td', 'rec', 'scrim_yds', 'total_td', 'sacks', 'ints'].includes(r.stat.id)) {
       assert.equal(r.scope.label, 'Since 1999', `${r.stat.id} is labelled since 1999`);
     }
+  }
+});
+
+test('playoff-only career stats are labelled postseason', async () => {
+  for (const stat of ['cc_games', 'sb_games', 'qb_po_wins']) {
+    const r = await buildRound(D, { entity: 'player', scope: resolveScope('career', D, makeRng(1)), stat, rules: [], n: 2, P: 2, mode: 'classic' }, makeRng(3));
+    assert.ok(r, `${stat} builds`);
+    assert.equal(r.badge, 'Postseason', `${stat} badge`);
+    assert.match(r.scope.sub, /^Playoff/, `${stat} subtitle`);
   }
 });

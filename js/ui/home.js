@@ -18,9 +18,19 @@ const EXAMPLES = [
 ];
 
 const MODE_COLOR = {
-  classic: 'var(--stick)', daily: 'var(--first-down)', pir: 'var(--first-down)', redzone: 'var(--danger)',
+  classic: 'var(--stick)', blindrank: '#9ad1ff', daily: 'var(--first-down)', pir: 'var(--first-down)', redzone: 'var(--danger)',
   noeasy: '#ff9aa5', gauntlet: '#9ad1ff', twominute: 'var(--danger)', sicko: '#c9a0ff',
 };
+
+// Where an unfinished game picks back up.
+function resumeScreen(r) {
+  if (r.kind === 'rank') {
+    const started = r.turn > 0 || r.boards[0].some(x => x !== null);
+    const allFull = r.boards.every(b => b.every(x => x !== null));
+    return r.done || (allFull && r.revealed) ? 'rankresults' : started ? (allFull ? 'rankresults' : 'rank') : 'reveal';
+  }
+  return r.done ? 'results' : r.picks.length ? 'draft' : 'reveal';
+}
 
 export function render(ctx) {
   const { D } = ctx;
@@ -59,7 +69,7 @@ export function render(ctx) {
       <div class="modes">
         ${MODE_ORDER.map((id, n) => {
           const mode = MODES[id];
-          const cls = id === 'classic' ? 'feature' : id === 'daily' ? 'wide' : '';
+          const cls = id === 'classic' || id === 'blindrank' ? 'feature' : id === 'daily' ? 'wide' : '';
           return `<button class="mode-card ${cls}" data-mode="${id}" style="--mc:${MODE_COLOR[id]}; animation: rise .5s ${0.05 * n}s both">
             ${modeArt(id)}
             <span class="tag">${esc(mode.tag)}</span>
@@ -84,7 +94,7 @@ export function render(ctx) {
             ${recent.length ? recent.slice(0, 5).map(r => `
               <div class="recent-item">
                 ${avatar(r.winner, D, 'sm')}
-                <div><b>${esc(r.headline)}</b><br><span>${esc(r.stat)} · ${esc(r.scope)} · line ${fmt(r.target)}</span></div>
+                <div><b>${esc(r.headline)}</b><br><span>${esc(r.stat)} · ${esc(r.scope)} · ${r.kind === 'rank' ? `ranked ${r.target}` : `line ${fmt(r.target)}`}</span></div>
                 <span>${esc(r.when)}</span>
               </div>`).join('') : '<p class="empty">No games yet. Results land here after your first round.</p>'}
           </div>
@@ -97,7 +107,7 @@ export function render(ctx) {
     const b = e.target.closest('[data-mode],[data-go]');
     if (!b) return;
     ctx.sfx.whistle();
-    if (b.dataset.go === 'resume') ctx.go(store.state.match.round.picks.length || store.state.match.round.done ? (store.state.match.round.done ? 'results' : 'draft') : 'reveal');
+    if (b.dataset.go === 'resume') ctx.go(resumeScreen(store.state.match.round));
     else ctx.go('lobby', { mode: b.dataset.mode });
   });
 

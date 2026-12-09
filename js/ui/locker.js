@@ -27,10 +27,10 @@ export function render(ctx) {
           </div>
           <div><p class="kicker" style="margin-bottom:6px">Titles</p><div class="titles-row">${TITLES.map(t => `<span class="title-pill ${p.titles.includes(t.id) ? 'on' : ''}" title="${esc(t.blurb)}">${esc(t.name)}</span>`).join('')}</div></div>
           ${h2h.length ? `<table class="mini-table"><thead><tr><th>Head to head</th><th>W–L–T</th></tr></thead><tbody>${h2h.map(x => `<tr><td>vs ${esc(x.name)}</td><td>${x.w}–${x.l}–${x.t}</td></tr>`).join('')}</tbody></table>` : ''}
-          ${pbs.length ? `<table class="mini-table"><thead><tr><th>Personal bests</th><th>Off the line</th></tr></thead><tbody>${pbs.map(x => `<tr><td>${esc(x.label)} · ${esc(x.scope)}</td><td>${x.pct}%</td></tr>`).join('')}</tbody></table>` : ''}
+          ${pbs.length ? `<table class="mini-table"><thead><tr><th>Personal bests</th><th>Best</th></tr></thead><tbody>${pbs.map(x => `<tr><td>${esc(x.label)} · ${esc(x.scope)}</td><td>${x.kind === 'rank' || x.label.startsWith('Blind Rank') ? `${x.total} of ${x.target} right` : `${x.pct}% off`}</td></tr>`).join('')}</tbody></table>` : ''}
           ${p.history.length ? `<details class="more"><summary>Match history (${p.history.length})</summary><div class="history" style="margin-top:8px">${p.history.slice(0, 15).map(h => `
             <div class="history-item"><span class="res-tag ${h.won ? 'w' : h.tied ? '' : 'l'}">${h.won ? 'W' : h.tied ? 'T' : 'L'}</span>
-            <div><b>${esc(h.stat)} · ${esc(h.scope)}</b><br><span>${esc(MODES[h.mode]?.name || h.mode)}${h.vs ? ` vs ${esc(h.vs)}` : ''} · ${fmt(h.total)} vs ${fmt(h.target)}${h.bust ? ' · bust' : ''}</span></div>
+            <div><b>${esc(h.stat)} · ${esc(h.scope)}</b><br><span>${esc(MODES[h.mode]?.name || h.mode)}${h.vs ? ` vs ${esc(h.vs)}` : ''} · ${h.kind === 'rank' ? `${h.total} of ${h.target} in the right spot` : `${fmt(h.total)} vs ${fmt(h.target)}`}${h.bust ? ' · bust' : ''}</span></div>
             <span>${esc(h.date)}</span></div>`).join('')}</div></details>` : ''}
         </article>`;
       }).join('')}</div>` : `<p class="empty" style="margin-top:20px">Nobody has played on this device yet. Records start with your first finished round.</p>`}

@@ -12,11 +12,13 @@ import * as reveal from './ui/reveal.js';
 import * as draft from './ui/draft.js';
 import * as results from './ui/results.js';
 import * as locker from './ui/locker.js';
+import * as rank from './ui/rank.js';
+import * as rankresults from './ui/rankres.js';
 import { showOnboarding } from './ui/onboarding.js';
 
 const app = document.getElementById('app');
 const topbar = document.getElementById('topbar');
-const SCREENS = { home, lobby, reveal, draft, results, locker };
+const SCREENS = { home, lobby, reveal, draft, results, locker, rank, rankresults };
 let D = null;
 let cleanup = null;
 
@@ -109,7 +111,7 @@ async function boot() {
   } else {
     const m = store.state.match;
     const screen = store.state.screen;
-    if (m && !m.finished && m.round && ['reveal', 'draft', 'results'].includes(screen)) {
+    if (m && !m.finished && m.round && ['reveal', 'draft', 'results', 'rank', 'rankresults'].includes(screen)) {
       try {
         if (m.round.entity !== 'team' && screen === 'draft') await D.scope(m.round.scope.id);
         go(screen, { resume: true });

@@ -45,9 +45,9 @@ export const STATS = {
   seasons: { label: 'Seasons played', one: 'season', many: 'seasons', group: 'all', depth: 120 },
   qb_starts: { label: 'Starts at quarterback', one: 'start', many: 'starts', group: 'pass', depth: 32 },
   qb_wins: { label: 'Wins as a starting QB', one: 'win', many: 'wins', group: 'pass', depth: 32 },
-  qb_po_wins: { label: 'Playoff wins as a starting QB', one: 'win', many: 'wins', group: 'pass', depth: 20 },
-  sb_games: { label: 'Super Bowl appearances', one: 'appearance', many: 'appearances', group: 'all', depth: 80, note: 'Played in the game' },
-  cc_games: { label: 'Conference championship games played', one: 'game', many: 'games', group: 'all', depth: 80 },
+  qb_po_wins: { label: 'Playoff wins as a starting QB', one: 'win', many: 'wins', group: 'pass', depth: 20, badge: 'Postseason' },
+  sb_games: { label: 'Super Bowl appearances', one: 'appearance', many: 'appearances', group: 'all', depth: 80, badge: 'Postseason', note: 'Played in the game' },
+  cc_games: { label: 'Conference championship games played', one: 'game', many: 'games', group: 'all', depth: 80, badge: 'Postseason' },
   franchises: { label: 'Franchises played for', one: 'franchise', many: 'franchises', group: 'all', depth: 120 },
   rec_yds_30: { label: 'Receiving yards after turning 30', one: 'yd', many: 'yds', group: 'rec', depth: 40, note: 'Seasons that began at age 30 or older' },
   rush_yds_30: { label: 'Rushing yards after turning 30', one: 'yd', many: 'yds', group: 'rush', depth: 24, note: 'Seasons that began at age 30 or older' },
@@ -229,8 +229,10 @@ export const MODES = {
   gauntlet: { name: 'Gridiron Gauntlet', tag: '5 rounds', blurb: 'Five rounds, each harder than the last. Points stack up.', scoring: 'points', rounds: 5 },
   daily: { name: 'Daily Drive', tag: 'Same for everyone', blurb: 'One challenge a day, identical for every player.', scoring: 'closest', daily: true },
   twominute: { name: 'Two-Minute Drill', tag: 'One clock', blurb: 'Two minutes on your clock for the whole draft.', scoring: 'closest', timer: 'bank' },
+  blindrank: { name: 'Blind Rank', tag: 'New · No take-backs', blurb: 'Players appear one at a time. Lock each into a spot before you see the next. Most in the right spot wins.', scoring: 'rank', rank: true },
 };
-export const MODE_ORDER = ['classic', 'daily', 'pir', 'redzone', 'noeasy', 'gauntlet', 'twominute', 'sicko'];
+export const MODE_ORDER = ['classic', 'blindrank', 'daily', 'pir', 'redzone', 'noeasy', 'gauntlet', 'twominute', 'sicko'];
+export const RANK_SIZES = [3, 4, 5, 6, 8, 10];
 
 // ---------------------------------------------------------------- titles
 

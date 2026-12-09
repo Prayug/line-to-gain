@@ -151,6 +151,10 @@ export function modeArt(id) {
       <path d="M50 110 C 40 60, 120 90, 100 40 S 190 70, 200 20" fill="none" stroke="var(--first-down)" stroke-width="4" stroke-dasharray="7 6"/>
       <path d="M120 110 C 170 90, 60 70, 150 45 S 70 30, 50 18" fill="none" stroke="var(--stick)" stroke-width="4"/>
       <path d="M190 110 Q 230 60 180 80 T 220 30" fill="none" stroke="#c9a0ff" stroke-width="4" stroke-dasharray="2 6" stroke-linecap="round"/>`);
+    case 'blindrank': return svg(`
+      ${[0, 1, 2, 3].map(i => `<g transform="translate(20 ${14 + i * 32})"><rect width="26" height="26" rx="3" fill="var(--stick)"/><text x="13" y="20" text-anchor="middle" font-family="Big Shoulders Display, Impact" font-weight="900" font-size="20" fill="var(--ink)">${i + 1}</text><rect x="32" width="104" height="26" rx="3" fill="${i === 2 ? 'none' : 'rgba(244,241,232,.16)'}" stroke="${i === 2 ? 'var(--first-down)' : 'none'}" stroke-width="2.5" stroke-dasharray="6 5"/></g>`).join('')}
+      <g class="drop" transform="translate(162 36) rotate(-10)"><rect width="66" height="84" rx="6" fill="var(--chalk)"/><circle cx="33" cy="30" r="15" fill="#9ad1ff"/><path d="M12 76c3-16 12-22 21-22s18 6 21 22z" fill="#9ad1ff"/><text x="33" y="38" text-anchor="middle" font-family="Big Shoulders Display, Impact" font-weight="900" font-size="22" fill="var(--ink)">?</text></g>
+      <path d="M160 96 C 140 108, 150 112, 162 110" fill="none" stroke="var(--first-down)" stroke-width="3" stroke-dasharray="4 4"/>`);
     default: return svg('');
   }
 }

@@ -9,6 +9,7 @@ Play it at **https://prayug.github.io/line-to-gain/**. Pass one phone around, or
 | Mode | What changes |
 | --- | --- |
 | Classic | Closest to the line wins, over or under |
+| Blind Rank | No line, no draft. Players are revealed one at a time and each one gets locked into a spot on your top 3 to 10 before you see the next. Everyone ranks the same players in the same order; most in the right spot wins, fewest total spots off breaks ties |
 | Daily Drive | One fixed challenge a day, identical for everyone |
 | Price Is Right | Closest without going over; overshoot and you bust |
 | RedZone | A 15 to 30 second shot clock on every pick; time out and the commish picks for you |
@@ -17,7 +18,7 @@ Play it at **https://prayug.github.io/line-to-gain/**. Pass one phone around, or
 | Two-Minute Drill | Each player gets one chess clock for their whole draft |
 | Sicko Bowl | Obscure categories and eligibility rules only |
 
-Series can be one round or best of 3, 5 or 7. Every round can be shared as a challenge link that rebuilds the same stat, timeframe, rules and line.
+Series can be one round or best of 3, 5 or 7. Every round can be shared as a challenge link that rebuilds the same stat, timeframe, rules and line (in Blind Rank, the same players in the same order).
 
 ## Rounds
 
@@ -28,7 +29,7 @@ A round combines a **stat**, a **timeframe** and sometimes an **eligibility rule
 - **Rules:** undrafted, first-round, outside the first round, seventh-rounders, a draft class, a franchise, active or retired, never won a ring, never made a Pro Bowl, journeymen, and positions.
 - **Packs:** Classic, Deep Cuts, Playoff Football, Historical, Team Knowledge and Sicko. **Difficulties:** Rookie, Pro, All-Pro and Hall of Fame.
 
-The engine (`js/engine.js`) only deals a combination when enough players have a nonzero value for every pick. Targets come from the real totals of a random group of strong players, so every line is reachable. Each round is frozen when it's created, including its labels, target and every eligible player's value, so a data refresh mid-game can't change it.
+The engine (`js/engine.js`) only deals a combination when enough players have a nonzero value for every pick. Targets come from the real totals of a random group of strong players, so every line is reachable. Blind Rank draws its list from the stat's gettable band rather than only the leaders: weighted toward well-known names, with no ties and enough of a gap between neighbours that the order is knowable (the gap shrinks with difficulty). Each round is frozen when it's created, including its labels, target and every eligible player's value, so a data refresh mid-game can't change it.
 
 ## Data and coverage
 

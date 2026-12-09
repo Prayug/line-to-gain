@@ -314,30 +314,7 @@ export function render(ctx) {
   // ---------------------------------------------------------------- series end
 
   function renderSeries() {
-    const nums = match.mode === 'gauntlet' ? match.points : match.wins;
-    const w = match.winners;
-    const trophy = `<span class="trophy">${ICONS.trophy}</span>`;
-    const title = w.length === 1 ? `${match.players[w[0]].name} takes it` : 'Shared title';
-    modal(`
-      <div class="series-end">${trophy}<p class="kicker">${match.mode === 'gauntlet' ? 'Gridiron Gauntlet complete' : match.length > 1 ? `Best of ${match.length} complete` : 'Game over'}</p>
-        <h2>${esc(title)}</h2>
-        <table class="series-table"><thead><tr><th>Player</th><th>${match.mode === 'gauntlet' ? 'Points' : 'Rounds won'}</th></tr></thead>
-        <tbody>${match.players.map((p, i) => ({ p, i })).sort((a, b) => nums[b.i] - nums[a.i]).map(({ p, i }) => `<tr><td style="color:${p.color}">${esc(p.name)}</td><td>${nums[i]}</td></tr>`).join('')}</tbody></table>
-        <table class="series-table"><thead><tr><th>Round</th><th>Winner</th></tr></thead><tbody>${match.history.map(h => `<tr><td>${h.roundNo}. ${esc(h.stat)} · ${esc(h.scope)}</td><td>${h.winners.length === 1 ? esc(match.players[h.winners[0]].name) : 'Tie'}</td></tr>`).join('')}</tbody></table>
-      </div>
-      <div class="actions"><button class="btn" id="rematch">Rematch</button><button class="btn-quiet" id="lobby">Change setup</button><button class="btn-quiet" id="gohome">Home</button></div>`, { label: 'Final results' });
-    if (w.length === 1) confetti([match.players[w[0]].color]);
-    ctx.sfx.win();
-    const layer = document.getElementById('layer');
-    layer.querySelector('#rematch').addEventListener('click', async e => {
-      e.currentTarget.disabled = true;
-      layer.querySelector('.overlay')?.remove();
-      const m2 = newMatch(store.state.lobby, { mode: match.mode });
-      store.state.match = m2;
-      try { await nextRound(D, m2); store.save(); ctx.go('reveal'); } catch (err) { ctx.fail(err); }
-    });
-    layer.querySelector('#lobby').addEventListener('click', () => { layer.querySelector('.overlay')?.remove(); ctx.go('lobby'); });
-    layer.querySelector('#gohome').addEventListener('click', () => { layer.querySelector('.overlay')?.remove(); ctx.go('home'); });
+    seriesModal(ctx, match);
   }
 
   // ---------------------------------------------------------------- events
@@ -381,4 +358,33 @@ export function render(ctx) {
   step(r.revealed, false);
   if (r.finalCalled && r.revealed === r.picks.length - 1) finalCall();
   return () => timers.forEach(clearTimeout);
+}
+
+// Final results of a series, Gauntlet or single game; shared with Blind Rank.
+export function seriesModal(ctx, match) {
+  const { D } = ctx;
+  const nums = match.mode === 'gauntlet' ? match.points : match.wins;
+  const w = match.winners;
+  const trophy = `<span class="trophy">${ICONS.trophy}</span>`;
+  const title = w.length === 1 ? `${match.players[w[0]].name} takes it` : 'Shared title';
+  modal(`
+    <div class="series-end">${trophy}<p class="kicker">${match.mode === 'gauntlet' ? 'Gridiron Gauntlet complete' : match.length > 1 ? `Best of ${match.length} complete` : 'Game over'}</p>
+      <h2>${esc(title)}</h2>
+      <table class="series-table"><thead><tr><th>Player</th><th>${match.mode === 'gauntlet' ? 'Points' : 'Rounds won'}</th></tr></thead>
+      <tbody>${match.players.map((p, i) => ({ p, i })).sort((a, b) => nums[b.i] - nums[a.i]).map(({ p, i }) => `<tr><td style="color:${p.color}">${esc(p.name)}</td><td>${nums[i]}</td></tr>`).join('')}</tbody></table>
+      <table class="series-table"><thead><tr><th>Round</th><th>Winner</th></tr></thead><tbody>${match.history.map(h => `<tr><td>${h.roundNo}. ${esc(h.stat)} · ${esc(h.scope)}</td><td>${h.winners.length === 1 ? esc(match.players[h.winners[0]].name) : 'Tie'}</td></tr>`).join('')}</tbody></table>
+    </div>
+    <div class="actions"><button class="btn" id="rematch">Rematch</button><button class="btn-quiet" id="lobby">Change setup</button><button class="btn-quiet" id="gohome">Home</button></div>`, { label: 'Final results' });
+  if (w.length === 1) confetti([match.players[w[0]].color]);
+  ctx.sfx.win();
+  const layer = document.getElementById('layer');
+  layer.querySelector('#rematch').addEventListener('click', async e => {
+    e.currentTarget.disabled = true;
+    layer.querySelector('.overlay')?.remove();
+    const m2 = newMatch(store.state.lobby, { mode: match.mode });
+    store.state.match = m2;
+    try { await nextRound(D, m2); store.save(); ctx.go('reveal'); } catch (err) { ctx.fail(err); }
+  });
+  layer.querySelector('#lobby').addEventListener('click', () => { layer.querySelector('.overlay')?.remove(); ctx.go('lobby'); });
+  layer.querySelector('#gohome').addEventListener('click', () => { layer.querySelector('.overlay')?.remove(); ctx.go('home'); });
 }

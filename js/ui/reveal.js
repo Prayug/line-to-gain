@@ -37,7 +37,10 @@ export function render(ctx) {
     ? `Daily Drive · ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`
     : match.mode === 'gauntlet' ? `Gauntlet · Round ${match.roundNo} of 5`
       : `${mode.name} · Round ${match.roundNo}${match.length > 1 ? ` · Best of ${match.length}` : ''}`;
-  const numText = fmt(r.target);
+  const rank = r.kind === 'rank';
+  // Blind Rank has no line: the sign shows how many players to rank.
+  const signNum = rank ? r.n : r.target;
+  const numText = fmt(signNum);
   const numSize = numText.length > 7 ? 'clamp(64px, 8vw, 104px)' : numText.length > 5 ? 'clamp(84px, 10vw, 128px)' : 'clamp(104px, 13vw, 160px)';
 
   root.innerHTML = `
@@ -57,14 +60,15 @@ export function render(ctx) {
           </div>
           <div class="reveal-right">
             <div class="marker-wrap" id="marker">
-              <div class="sign"><span class="label">The line</span><span class="num" style="--num-size:${numSize}" aria-label="${numText}">${odometer(r.target)}</span></div>
+              <div class="sign"><span class="label">${rank ? 'Rank' : 'The line'}</span><span class="num" style="--num-size:${numSize}" aria-label="${numText}">${odometer(signNum)}</span>${rank ? `<span class="label">${plural(r.n, 'player', 'players')}</span>` : ''}</div>
               <div class="pole"></div>
               <div class="chain"></div>
             </div>
-            <div class="count seq" id="s5"><b>${r.n}</b><span>${plural(r.n, 'player', 'players')} each</span></div>
-            <p class="order-line seq" id="s6">${r.P > 1 ? `${r.style === 'snake' ? 'Snake' : 'Normal'} draft · ${r.order.length} picks · <b style="color:${first.color}">${esc(first.name)}</b> picks first` : `Solo · ${r.n} picks · ${r.scoring === 'under' ? 'get close without going over' : 'get as close as you can'}`}${r.timer ? ` · ${r.timer.kind === 'pick' ? `${r.timer.seconds}s per pick` : `${Math.round(r.timer.banks[0] / 1000)}s on each clock`}` : ''}</p>
+            ${rank ? `<div class="count seq" id="s5"><b>1</b><span>= the most ${esc(r.stat.many)}</span></div>
+            <p class="order-line seq" id="s6">${r.P > 1 ? `Everyone ranks the same ${r.n} players in the same order. <b style="color:${match.players[0].color}">${esc(match.players[0].name)}</b> goes first, others look away.` : `Solo · ${r.n} players, revealed one at a time · no take-backs`}</p>` : `<div class="count seq" id="s5"><b>${r.n}</b><span>${plural(r.n, 'player', 'players')} each</span></div>
+            <p class="order-line seq" id="s6">${r.P > 1 ? `${r.style === 'snake' ? 'Snake' : 'Normal'} draft · ${r.order.length} picks · <b style="color:${first.color}">${esc(first.name)}</b> picks first` : `Solo · ${r.n} picks · ${r.scoring === 'under' ? 'get close without going over' : 'get as close as you can'}`}${r.timer ? ` · ${r.timer.kind === 'pick' ? `${r.timer.seconds}s per pick` : `${Math.round(r.timer.banks[0] / 1000)}s on each clock`}` : ''}</p>`}
             <div class="reveal-actions seq" id="s7">
-              <button class="btn btn-xl" id="go" ${animate ? 'disabled' : ''}>Start the draft</button>
+              <button class="btn btn-xl" id="go" ${animate ? 'disabled' : ''}>${rank ? 'Start ranking' : 'Start the draft'}</button>
               ${fixed ? '' : '<button class="btn-ghost" id="reroll">Spin again</button>'}
             </div>
             ${animate ? '<p class="skip-hint" id="skip">Tap anywhere to skip</p>' : ''}
@@ -139,7 +143,7 @@ export function render(ctx) {
     ctx.sfx.whistle();
     r.intro = true;
     store.save();
-    ctx.go('draft');
+    ctx.go(rank ? 'rank' : 'draft');
   });
   root.querySelector('#reroll')?.addEventListener('click', async e => {
     const b = e.currentTarget;

@@ -465,12 +465,13 @@ h1, h2, h3 { font-family: var(--display); line-height: .92; text-transform: uppe
 @media (max-width: 1180px) { .draft { grid-template-columns: 280px minmax(0, 1fr); grid-template-areas: "bug bug" "clock search" "timeline search" "boards boards"; } }
 @media (max-width: 760px) { .draft { grid-template-columns: 1fr; grid-template-areas: "bug" "clock" "search" "boards" "timeline"; gap: 10px; } }
 .d-bug { grid-area: bug; position: sticky; top: 64px; z-index: 6; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 10px 12px; background: rgba(4, 10, 8, .95); backdrop-filter: blur(8px); border: 1px solid var(--line-2); border-bottom: 3px solid var(--theme); }
-@media (max-width: 760px) { .d-bug { position: static; grid-template-columns: auto minmax(0, 1fr); gap: 10px; } .d-bug .d-meta { display: none; } .d-bug .tag { min-width: 76px; font-size: 28px; } .d-bug .title strong { font-size: 22px; } }
+@media (max-width: 760px) { .d-bug { position: static; grid-template-columns: auto minmax(0, 1fr); gap: 10px; } .d-bug .tag { min-width: 76px; font-size: 28px; } .d-bug .title strong { font-size: 22px; } }
 .d-bug .tag { min-width: 96px; padding: 7px 12px 6px; border-radius: 6px; background: var(--stick); color: var(--ink); box-shadow: 0 3px 0 var(--stick-deep); font: 900 36px/1 var(--display); text-align: center; font-variant-numeric: tabular-nums; }
 .d-bug .title { min-width: 0; }
 .d-bug .title strong { display: block; font: 900 clamp(22px, 2.6vw, 32px)/.95 var(--display); text-transform: uppercase; }
 .d-bug .title span { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 5px; color: var(--chalk-dim); font: 600 14px/1.2 var(--cond); }
 .d-bug .d-meta { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; align-items: center; }
+@media (max-width: 760px) { .d-bug .d-meta { grid-column: 1 / -1; justify-content: flex-start; } }
 .d-progress { grid-column: 1 / -1; height: 6px; margin: 2px -12px -10px; background: var(--panel-3); }
 .d-progress i { display: block; height: 100%; width: 0; background: repeating-linear-gradient(90deg, var(--theme) 0 10px, color-mix(in srgb, var(--theme) 60%, #000) 10px 12px); transition: width .45s var(--ease); }
 
@@ -713,4 +714,89 @@ details.more summary { cursor: pointer; color: var(--chalk-dim); font: 700 14px/
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .reveal .seq, .reveal .marker-wrap { opacity: 1; }
   .handoff { clip-path: none; }
+}
+
+/* ---------------------------------------------------------------- blind rank */
+.rk { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "bug bug" "stage board"; gap: 16px; align-items: start; padding-block: 16px 30px; }
+.rk .d-bug { grid-area: bug; }
+.rk-stage { grid-area: stage; position: sticky; top: 150px; }
+.rk-board-wrap { grid-area: board; }
+@media (max-width: 860px) { .rk { grid-template-columns: 1fr; grid-template-areas: "bug" "stage" "board"; gap: 12px; } .rk-stage { position: static; } }
+.rk-card { display: grid; justify-items: center; gap: 8px; padding: 22px 20px 24px; text-align: center; background: linear-gradient(170deg, color-mix(in srgb, var(--c) 22%, var(--panel)), var(--panel) 65%); border: 2px solid var(--c); }
+.rk-card.deal { animation: deal .45s var(--spring) both; }
+@keyframes deal { from { transform: translateX(-40px) rotate(-6deg) scale(.92); opacity: 0; } }
+.rk-face-wrap .headshot, .rk-face { width: clamp(110px, 16vw, 170px); height: clamp(110px, 16vw, 170px); font-size: 38px; box-shadow: inset 0 0 0 3px var(--c), 0 14px 40px rgba(0, 0, 0, .4); }
+.rk-card h2 { font-size: clamp(34px, 4.4vw, 58px); font-weight: 900; overflow-wrap: anywhere; }
+.rk-sub { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; color: var(--chalk-dim); font: 600 16px/1.2 var(--cond); }
+.rk-ask { margin-top: 4px; font: 800 18px/1 var(--cond); letter-spacing: .14em; text-transform: uppercase; color: var(--first-down); }
+.rk-done .btn { margin-top: 10px; }
+.rk-whose { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font: 900 22px/1 var(--display); text-transform: uppercase; }
+.rk-whose small { margin-left: auto; color: var(--chalk-dim); font: 700 14px/1 var(--cond); }
+.rk-board { list-style: none; padding: 0; display: grid; gap: 6px; }
+.rk-slot { position: relative; display: grid; grid-template-columns: 52px auto minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 0 14px 0 0; border: 1px solid var(--line-2); background: var(--panel); text-align: left; font: 800 19px/1.1 var(--cond); transition: transform .12s, border-color .12s, background-color .12s; }
+.rk-slot.open { grid-template-columns: 52px minmax(0, 1fr) auto; }
+.rk-slot b { display: grid; place-items: center; align-self: stretch; background: var(--stick); color: var(--ink); font: 900 30px/1 var(--display); }
+.rk-slot span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rk-slot em { font: 700 12px/1 var(--cond); font-style: normal; letter-spacing: .12em; text-transform: uppercase; color: var(--chalk-faint); }
+.rk-slot.open span { color: var(--chalk-faint); font-weight: 600; }
+.rk-slot.open:hover:not(:disabled), .rk-slot.open:focus-visible { border-color: var(--first-down); background: rgba(255, 210, 58, .08); transform: translateX(4px); }
+.rk-slot.open:disabled { cursor: default; opacity: .6; }
+.rk-slot.filled { border-color: color-mix(in srgb, var(--theme) 45%, transparent); }
+.rk-slot.filled .headshot { width: 40px; height: 40px; font-size: 13px; }
+.rk-slot.fresh { animation: lockin .55s var(--spring) both; }
+@keyframes lockin { 0% { transform: scale(1.06); background: var(--first-down); color: var(--ink); } 60% { background: var(--first-down); color: var(--ink); } 100% { transform: none; } }
+.rk-cover { cursor: default; }
+.rk-cover .btn { margin: 22px auto 0; background: var(--ink); color: var(--c); }
+
+.rr { display: grid; grid-template-columns: minmax(0, 1fr) 360px; grid-template-areas: "head head" "stage board" "list board" "boards boards"; gap: 14px; align-items: start; padding-block: 18px 40px; }
+.rr .res-head { grid-area: head; }
+.rr .rr-stage { grid-area: stage; }
+.rr .rr-list { grid-area: list; }
+.rr .lb { grid-area: board; }
+.rr .res-picks { grid-area: boards; }
+@media (max-width: 1060px) { .rr { grid-template-columns: 1fr; grid-template-areas: "head" "stage" "list" "board" "boards"; } }
+.rr-face { min-height: 0; border: 2px solid var(--c); }
+.rr-list { display: grid; gap: 6px; }
+.rr-row { display: grid; grid-template-columns: 50px auto minmax(0, 1fr) auto; grid-template-areas: "num face who val" "num face chips chips"; align-items: center; gap: 6px 12px; padding: 10px 14px 10px 0; background: var(--panel); border: 1px solid var(--line); }
+.rr-row .rr-num { grid-area: num; align-self: stretch; display: grid; place-items: center; background: var(--panel-3); font: 900 30px/1 var(--display); }
+.rr-row.open .rr-num { background: var(--stick); color: var(--ink); }
+.rr-row .headshot { grid-area: face; width: 52px; height: 52px; }
+.rr-q { font: 900 26px/1 var(--display) !important; color: var(--chalk-faint) !important; }
+.rr-who { grid-area: who; min-width: 0; }
+.rr-who .nm { display: block; overflow: hidden; font: 900 22px/1 var(--display); text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap; }
+.rr-who .sub { color: var(--chalk-dim); font: 600 13px/1.3 var(--cond); }
+.rr-who .rr-hidden { color: var(--chalk-faint); }
+.rr-val { grid-area: val; font: 900 26px/1 var(--display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rr-val small { font-size: 14px; color: var(--chalk-dim); }
+.rr-chips { grid-area: chips; display: flex; flex-wrap: wrap; gap: 5px; }
+.rr-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px 3px 3px; border: 1px solid var(--line-2); border-radius: 999px; background: rgba(0, 0, 0, .35); font: 700 13px/1 var(--cond); }
+.rr-chip i { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--c); color: var(--ink); font-size: 11px; font-style: normal; font-weight: 800; }
+.rr-chip.right { border-color: var(--good); background: color-mix(in srgb, var(--good) 22%, transparent); }
+.rr-chip.wrong { opacity: .7; text-decoration: line-through; text-decoration-color: rgba(255, 77, 94, .8); }
+.rr-row.fresh { animation: cascade .6s var(--spring) both; }
+.res-picks .board-col li.rr-right b { color: var(--good); }
+.res-picks .board-col li.rr-wrong b { color: var(--danger); }
+.res-picks .board-col li > small:first-child { min-width: 16px; margin-left: 0; color: var(--chalk-dim); }
+.mode-card .drop { animation: drop-card 2.6s var(--ease) infinite; transform-box: fill-box; }
+@keyframes drop-card { 0%, 100% { translate: 0 -6px; } 50% { translate: -8px 8px; } }
+
+/* Phones: a compact card pinned under the top bar, so the player and every spot stay in reach. */
+@media (max-width: 860px) {
+  .rk-stage { position: sticky; top: 56px; z-index: 5; background: var(--night); box-shadow: 0 10px 18px -6px rgba(0, 0, 0, .7); }
+  .rk-card:not(.rk-done) { grid-template-columns: 64px minmax(0, 1fr); grid-template-areas: "face kick" "face name" "face sub" "ask ask"; justify-items: start; align-items: center; gap: 2px 12px; padding: 10px 12px; text-align: left; }
+  .rk-card:not(.rk-done) .kicker { grid-area: kick; margin: 0; }
+  .rk-card:not(.rk-done) .rk-face-wrap { grid-area: face; }
+  .rk-card:not(.rk-done) h2 { grid-area: name; font-size: 28px; line-height: .95; }
+  .rk-card:not(.rk-done) .rk-sub { grid-area: sub; justify-content: flex-start; font-size: 13px; }
+  .rk-card:not(.rk-done) .rk-ask { grid-area: ask; justify-self: stretch; margin-top: 6px; font-size: 14px; text-align: center; }
+  .rk-face-wrap .headshot, .rk-face { width: 64px; height: 64px; font-size: 20px; }
+  .rk-done { padding: 12px; gap: 4px; }
+  .rk-done h2 { font-size: 30px; }
+  .rk-done .btn { margin-top: 4px; }
+  .rk-slot { min-height: 48px; gap: 10px; font-size: 17px; }
+  .rk-slot, .rk-slot.open { grid-template-columns: 42px auto minmax(0, 1fr) auto; }
+  .rk-slot.open { grid-template-columns: 42px minmax(0, 1fr) auto; }
+  .rk-slot b { font-size: 24px; }
+  .rk-slot.filled .headshot { width: 32px; height: 32px; }
+  .rr-who .nm { white-space: normal; font-size: 19px; line-height: 1; }
 }

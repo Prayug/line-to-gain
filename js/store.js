@@ -19,6 +19,7 @@ export function defaultLobby() {
     each: [3, 5],
     custom: false,
     series: 3,
+    rankSize: 5,
     pickSeconds: 20,
     bankSeconds: 120,
     scoring: 'closest',
@@ -96,7 +97,9 @@ export function recordRound(match, round, result) {
     const prof = named[i];
     if (!prof) return;
     const before = new Set(prof.titles);
-    const pct = round.target ? r1((100 * row.off) / round.target) : 0;
+    // Blind Rank rows carry their own pct: the share of the list out of place.
+    const pct = row.pct ?? (round.target ? r1((100 * row.off) / round.target) : 0);
+    const rank = round.kind === 'rank';
     const won = solo ? pct <= 5 && !row.bust : winners.has(i) && winners.size === 1;
     const tied = !solo && winners.has(i) && winners.size > 1;
     prof.rounds++;
@@ -114,10 +117,10 @@ export function recordRound(match, round, result) {
       prof.losses++;
       prof.streak = 0;
     }
-    const pbKey = round.stat.id;
+    const pbKey = rank ? `rank:${round.stat.id}` : round.stat.id;
     const pb = prof.pbs[pbKey];
     if (!row.bust && (!pb || pct < pb.pct)) {
-      prof.pbs[pbKey] = { pct, label: round.stat.label, scope: round.scope.label, total: row.total, target: round.target, date: todayKey() };
+      prof.pbs[pbKey] = { pct, label: rank ? `Blind Rank: ${round.stat.label}` : round.stat.label, scope: round.scope.label, total: row.total, target: rank ? round.n : round.target, kind: rank ? 'rank' : 'line', date: todayKey() };
     }
     players.forEach((other, j) => {
       if (j === i || !named[j]) return;
@@ -132,8 +135,8 @@ export function recordRound(match, round, result) {
       else rec.t++;
     });
     prof.history.unshift({
-      date: todayKey(), mode: round.mode, stat: round.stat.label, scope: round.scope.label,
-      target: round.target, total: row.total, pct, won, tied, bust: row.bust,
+      date: todayKey(), mode: round.mode, kind: rank ? 'rank' : 'line', stat: round.stat.label, scope: round.scope.label,
+      target: rank ? round.n : round.target, total: row.total, pct, won, tied, bust: row.bust,
       vs: players.filter((_, j) => j !== i).map(p => p.name).join(', '),
     });
     prof.history = prof.history.slice(0, 40);

@@ -1,8 +1,8 @@
 // Match flow: series length, rounds, timers and scoring. No DOM here.
 
 import { MODES, DIFFICULTIES } from './catalog.js';
-import { generateRound, dailyRound, roundFromChallenge, gauntletConfig, standings, gauntletPoints, valueOf } from './engine.js';
-import { makeRng, randomSeed, uid, todayKey } from './util.js';
+import { generateRound, dailyRound, roundFromChallenge, gauntletConfig, standings, gauntletPoints, valueOf, rankStandings } from './engine.js';
+import { makeRng, randomSeed, uid, todayKey, r1 } from './util.js';
 import { store, recordRound, recordMatchEnd } from './store.js';
 
 export function scoringFor(match) {
@@ -23,6 +23,7 @@ export function newMatch(lobby, extra = {}) {
       difficulty: lobby.difficulty, packs: lobby.packs, style: lobby.style,
       each: lobby.custom ? lobby.each : diff.each, scoring: lobby.scoring,
       pickSeconds: lobby.pickSeconds, bankSeconds: lobby.bankSeconds, handoff: lobby.handoff,
+      rankSize: lobby.rankSize ?? 5,
     },
     challenge: extra.challenge || null,
     dailyKey: mode === 'daily' ? (extra.dailyKey || todayKey()) : null,
@@ -43,6 +44,10 @@ export async function nextRound(D, match) {
     round = await roundFromChallenge(D, match.challenge, P, match.cfg.style, first);
   } else {
     let cfg = { mode: match.mode, difficulty: match.cfg.difficulty, packs: match.cfg.packs, P, each: match.cfg.each, style: match.cfg.style, first };
+    if (MODES[match.mode].rank) {
+      const size = match.cfg.rankSize;
+      cfg.each = size === 'random' ? [4, 7] : [size, size];
+    }
     if (match.mode === 'gauntlet') cfg = gauntletConfig(cfg, match.roundNo);
     round = await generateRound(D, cfg, makeRng(randomSeed()), prev);
   }
@@ -105,6 +110,43 @@ export function finishRound(match) {
     totals: st.rows.map(x => x.total), winners: st.winners,
   });
   const unlocked = recordRound(match, r, st);
+  return { st, unlocked };
+}
+
+// ---------------------------------------------------------------- blind rank
+
+// Lock the current item into a slot on the current player's board.
+// Returns the slot the last item was auto-placed in, if the board filled up.
+export function placeItem(match, slot) {
+  const r = match.round;
+  const board = r.boards[r.turn];
+  const next = board.filter(x => x !== null).length;
+  if (next >= r.n || board[slot] !== null) return false;
+  board[slot] = next;
+  return true;
+}
+
+export function boardFull(round, i = round.turn) {
+  return round.boards[i].every(x => x !== null);
+}
+
+export function finishRankRound(match) {
+  const r = match.round;
+  const st = rankStandings(r);
+  if (r.done) return { st, unlocked: {} };
+  r.done = true;
+  if (st.winners.length === 1 && match.players.length > 1) match.wins[st.winners[0]]++;
+  match.history.push({
+    roundNo: r.roundNo, stat: r.stat.label, scope: r.scope.label, target: r.n,
+    totals: st.rows.map(x => x.correct), winners: st.winners,
+  });
+  // Shape the rows like line rounds so records, streaks and head-to-head work:
+  // "off" is how many were out of place, plus a sliver for the tiebreak.
+  const rows = st.rows.map(x => ({
+    i: x.i, total: x.correct, diff: 0, bust: false,
+    off: (r.n - x.correct) + x.spotsOff / 1000, pct: r1((100 * (r.n - x.correct)) / r.n),
+  }));
+  const unlocked = recordRound(match, r, { rows, winners: st.winners });
   return { st, unlocked };
 }
 

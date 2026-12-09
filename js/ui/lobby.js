@@ -1,4 +1,4 @@
-import { MODES, MODE_ORDER, PACKS, DIFFICULTIES, STATS, TEAM_STATS } from '../catalog.js';
+import { MODES, MODE_ORDER, PACKS, DIFFICULTIES, STATS, TEAM_STATS, RANK_SIZES } from '../catalog.js';
 import { decodeChallenge, MAX_EACH } from '../engine.js';
 import { esc, clamp } from '../util.js';
 import { modeArt, packIcon } from './art.js';
@@ -93,21 +93,27 @@ export function render(ctx, opts = {}) {
         parts.push(`<div class="cfg-group"><h3>Series</h3>${seg('series', [[1, 'One round'], [3, 'Best of 3'], [5, 'Best of 5'], [7, 'Best of 7']], L.series)}</div>`);
       }
     }
-    parts.push(`<div class="cfg-group"><h3>Draft order</h3>${seg('style', [['snake', 'Snake', 'Order flips each round'], ['normal', 'Normal', 'Same order every round']], L.style)}</div>`);
+    if (mode.rank) {
+      const size = challenge ? challenge.info.n : (L.rankSize ?? 5);
+      parts.push(`<div class="cfg-group"><h3>Players to rank</h3>${fixed ? `<p class="kicker" style="text-transform:none;letter-spacing:.04em;font-size:15px">${size} players, set by the challenge.</p>` : seg('rank', [...RANK_SIZES.map(n => [n, String(n)]), ['random', 'Random', '4 to 7']], size)}
+        <p class="search-help" style="margin-top:8px">Each player is revealed one at a time and locked into a spot before the next appears. Everyone ranks the same list, in the same order, on their own turn.</p></div>`);
+    } else {
+      parts.push(`<div class="cfg-group"><h3>Draft order</h3>${seg('style', [['snake', 'Snake', 'Order flips each round'], ['normal', 'Normal', 'Same order every round']], L.style)}</div>`);
+    }
     if (mode.timer === 'pick') parts.push(`<div class="cfg-group"><h3>Shot clock per pick</h3>${seg('pick', [[15, '15 sec'], [20, '20 sec'], [30, '30 sec']], L.pickSeconds)}</div>`);
     if (mode.timer === 'bank') parts.push(`<div class="cfg-group"><h3>Clock per player</h3>${seg('bank', [[60, '1:00'], [120, '2:00'], [180, '3:00']], L.bankSeconds)}</div>`);
     if (!fixed) {
       parts.push(`<button class="btn-quiet advanced-toggle" data-adv aria-expanded="${!!L.advanced}">${L.advanced ? 'Hide' : 'Show'} advanced options</button>`);
       if (L.advanced) {
         parts.push(`<div class="advanced">
-          <div class="cfg-group"><h3>Players each</h3>
+          ${mode.rank ? '' : `<div class="cfg-group"><h3>Players each</h3>
             <label class="switch"><input type="checkbox" data-custom ${L.custom ? 'checked' : ''}><span class="knob"></span><span>Set my own range (otherwise ${diff.name}: ${diff.each[0]}–${diff.each[1]})</span></label>
             ${L.custom ? `<div class="range-row" style="margin-top:10px">
               <span class="stepper"><span>From</span><button data-step="0" data-d="-1" aria-label="Fewer">−</button><output>${each[0]}</output><button data-step="0" data-d="1" aria-label="More">+</button></span>
               <span class="stepper"><span>To</span><button data-step="1" data-d="-1" aria-label="Fewer">−</button><output>${each[1]}</output><button data-step="1" data-d="1" aria-label="More">+</button></span>
             </div>
             <div class="rangebar" aria-hidden="true">${Array.from({ length: MAX_EACH }, (_, i) => `<i class="${i + 1 >= each[0] && i + 1 <= each[1] ? 'on' : ''}"></i>`).join('')}</div>` : ''}
-          </div>
+          </div>`}
           ${mode.scoring === 'closest' ? `<div class="cfg-group"><h3>Scoring</h3>${seg('scoring', [['closest', 'Closest wins', 'Over or under'], ['under', 'No going over', 'Price Is Right rules']], L.scoring)}</div>` : ''}
           <label class="switch"><input type="checkbox" data-handoff ${L.handoff ? 'checked' : ''}><span class="knob"></span><span>“Pass the phone” screen between turns</span></label>
         </div>`);
@@ -124,7 +130,11 @@ export function render(ctx, opts = {}) {
     const packs = mode.packs || L.packs;
     let text;
     if (L.mode === 'daily') text = `<b>Daily Drive</b> · today’s fixed challenge · ${L.players.length === 1 ? 'solo' : `${L.players.length} players`} · ${L.style} draft`;
-    else if (challenge) text = `<b>Challenge</b> · ${esc(challengeTitle(challenge.info))} · ${challenge.info.n} each · ${L.players.length} ${L.players.length === 1 ? 'player' : 'players'}`;
+    else if (challenge) text = `<b>Challenge</b> · ${esc(challengeTitle(challenge.info))} · ${challenge.info.n} ${mode.rank ? 'to rank' : 'each'} · ${L.players.length} ${L.players.length === 1 ? 'player' : 'players'}`;
+    else if (mode.rank) {
+      const size = L.rankSize ?? 5;
+      text = `<b>Blind Rank</b> · ${esc(diff.name)} · ${L.series === 1 ? 'one round' : `best of ${L.series}`} · rank ${size === 'random' ? '4–7' : size} players · ${packs.map(id => PACKS.find(p => p.id === id).name).join(', ')}`;
+    }
     else {
       const len = L.mode === 'gauntlet' ? '5 rounds, getting harder' : L.series === 1 ? 'one round' : `best of ${L.series}`;
       text = `<b>${esc(mode.name)}</b> · ${esc(diff.name)} · ${len} · ${each[0] === each[1] ? each[0] : `${each[0]}–${each[1]}`} picks each · ${packs.map(id => PACKS.find(p => p.id === id).name).join(', ')}`;
@@ -175,6 +185,7 @@ export function render(ctx, opts = {}) {
       renderSummary();
     } else if (d.series) { L.series = Number(d.series); renderCfg(); }
     else if (d.style) { L.style = d.style; renderCfg(); }
+    else if (d.rank) { L.rankSize = d.rank === 'random' ? 'random' : Number(d.rank); renderCfg(); }
     else if (d.pick) { L.pickSeconds = Number(d.pick); renderCfg(); }
     else if (d.bank) { L.bankSeconds = Number(d.bank); renderCfg(); }
     else if (d.scoring) { L.scoring = d.scoring; renderCfg(); }
@@ -218,6 +229,8 @@ function challengeBanner(o, D) {
   return `<div class="daily-feature" style="margin-bottom:18px">
     <p class="kicker">You’ve been challenged</p>
     <h3>${esc(challengeTitle(o))}</h3>
-    <p class="kicker" style="color:var(--chalk)">${o.n} each · same stat, timeframe, rules and line as the round that was shared. Add your players and kick off.</p>
+    <p class="kicker" style="color:var(--chalk)">${o.rk
+      ? `${o.n} to rank · the same players in the same order as the round that was shared. Add your players and kick off.`
+      : `${o.n} each · same stat, timeframe, rules and line as the round that was shared. Add your players and kick off.`}</p>
   </div>`;
 }
