@@ -7,3 +7,7 @@ data/players.json
 data/teams.json
 data/scopes/
 node_modules/
+data/rosters.json
+data/passing.json
+data/lines/
+data/franchise/

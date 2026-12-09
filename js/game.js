@@ -56,7 +56,8 @@ export async function nextRound(D, match) {
       cfg.each = size === 'random' ? [4, 7] : [size, size];
     }
     if (match.mode === 'gauntlet') cfg = gauntletConfig(cfg, match.roundNo);
-    round = await generateRound(D, cfg, makeRng(randomSeed()), prev);
+    // Arcade dailies fix the seed so everyone gets the same round.
+    round = await generateRound(D, cfg, makeRng(match.seed ? match.seed + match.roundNo : randomSeed()), match.seed ? null : prev);
   }
   round.mode = match.mode;
   round.scoring = scoringFor(match);

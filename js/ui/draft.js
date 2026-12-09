@@ -11,7 +11,7 @@ let INDEX = null;
 let INDEX_V = null;
 function playerIndex(D) {
   if (INDEX_V !== D.version) {
-    INDEX = buildIndex(D.players.map(p => ({ i: p.i, name: p.name })));
+    INDEX = buildIndex(D.players.map(p => ({ i: p.i, name: p.name, tie: p.fame })));
     INDEX_V = D.version;
   }
   return INDEX;

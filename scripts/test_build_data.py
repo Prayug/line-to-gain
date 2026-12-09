@@ -114,6 +114,29 @@ class Weekly(unittest.TestCase):
             B.check_columns(bad)
 
 
+class Gaps(unittest.TestCase):
+    def person(self, **kw):
+        p = {"legend": None, "draft": None, "draft_to": 0, "active": False, "to": 2015}
+        p.update(kw)
+        return p
+
+    def test_sacks_before_2011_are_a_gap(self):
+        self.assertIn(2010, B.GAPS["sacks"])
+        self.assertNotIn(2011, B.GAPS["sacks"])
+        self.assertIn(1999, B.GAPS["sacks"])
+
+    def test_official_career_lines_survive_the_gap(self):
+        line = dict.fromkeys(B.CKEYS, 0)
+        self.assertFalse(B.career_gap(self.person(draft=line, draft_to=2015), "sacks"))
+        self.assertFalse(B.career_gap(self.person(legend={"sacks": 84.5}), "sacks"))
+        # Season sums only: undrafted, still playing, or a draft line that stops early.
+        self.assertTrue(B.career_gap(self.person(), "sacks"))
+        self.assertTrue(B.career_gap(self.person(draft=line, draft_to=2015, active=True), "sacks"))
+        self.assertTrue(B.career_gap(self.person(draft=line, draft_to=2012), "sacks"))
+        # Stats without an official career line are always a gap.
+        self.assertTrue(B.career_gap(self.person(draft=line, draft_to=2015), "targets"))
+
+
 class Output(unittest.TestCase):
     def test_sparse_keeps_only_nonzero(self):
         out = B.sparse([("p1", [0, 5.25, 0]), ("p2", [3, 0, 0])], ["a", "b", "c"], {"p1": 0, "p2": 1})

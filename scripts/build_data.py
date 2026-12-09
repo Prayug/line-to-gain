@@ -18,7 +18,10 @@ Coverage rules (the client labels every round with these):
   - Every other career-scope stat counts games since 1999 only, and the game
     says so in the label.
 
-Usage: build_data.py <cache_dir> <legends.json> <wiki_teams.json> <out_dir>
+Arcade files (rosters, franchise, passing, lines) are described in
+arcade_data.py. Awards come from the committed data/awards.json snapshot.
+
+Usage: build_data.py <cache_dir> <legends.json> <wiki_teams.json> <out_dir> [awards.json]
 """
 import csv
 import hashlib
@@ -31,6 +34,8 @@ import unicodedata
 import urllib.error
 import urllib.request
 from collections import defaultdict
+
+import arcade_data as AD
 
 BASE = "https://github.com/nflverse/nflverse-data/releases/download"
 FIRST = 1999
@@ -62,6 +67,28 @@ CAREER_STATS = {
     "ints": ("def_interceptions", "def_ints"),
 }
 CKEYS = list(CAREER_STATS)
+
+# Seasons whose weekly rows can't be trusted for a stat. Totals that include
+# those seasons are unknown, not low.
+#  - targets: nflverse has none for 2003-2008, regular season or playoffs.
+#  - sacks: play-by-play sack credit before 2011 often misses or misplaces a
+#    sack. Checked against official career lines (nflverse draft_picks, from
+#    Pro-Football-Reference): 264 of 779 careers that start before 2010 are
+#    off, by a median of one sack; 0 of 40 that start in 2011 are. Known 2010
+#    misses: Clay Matthews 12.5 (official 13.5), James Harrison 10 (10.5).
+#    Career sacks stay where an official career line exists (see career_gap).
+GAPS = {"targets": range(2003, 2009), "sacks": range(1999, 2011)}
+
+
+def career_gap(p, key):
+    """Is this person's career total for a gap stat built from gap seasons?
+    Retired players with an official career line (draft_picks, legends.json)
+    aren't: career_value uses that line, not the season sums."""
+    if key not in CKEYS:
+        return True
+    if (p["legend"] or {}).get(key) is not None:
+        return False
+    return not (p["draft"] and not p["active"] and p["draft_to"] >= p["to"])
 
 POS_FIX = {"HB": "RB", "BACK": "RB", "NT": "DT", "OLB": "LB", "ILB": "LB", "MLB": "LB",
            "SAF": "S", "FS": "S", "SS": "S", "T": "OL", "G": "OL", "C": "OL", "OT": "OL",
@@ -214,7 +241,42 @@ def load_games(path):
     return games
 
 
-def aggregate_weekly(paths, games):
+def roster_sets(cache_dir, seasons, current):
+    """season -> gsis -> franchises on that season's roster (any status)."""
+    out = {}
+    for y in seasons:
+        path = fetch(cache_dir, "rosters", f"roster_{y}.csv", fresh=y >= current - 1)
+        sets = defaultdict(set)
+        if path:
+            for r in rows(path):
+                if r["gsis_id"]:
+                    sets[r["gsis_id"]].add(franchise(r["team"], y))
+        out[y] = sets
+    return out
+
+
+def fix_teams(season_rows, season, roster):
+    """Some weekly rows (mostly defenders in 2001-02) carry the opponent as
+    the player's team. A row is flipped only when its team isn't on the
+    player's roster that season, the opponent is, and the player never shows
+    up for that team in any other game (a traded player does)."""
+    genuine = defaultdict(set)
+    for r in season_rows:
+        t, o = franchise(r["team"], season), franchise(r["opponent_team"], season)
+        rs = roster.get(r["player_id"])
+        if not rs or t in rs or o not in rs:
+            genuine[r["player_id"]].add(t)
+    flipped = 0
+    for r in season_rows:
+        t, o = franchise(r["team"], season), franchise(r["opponent_team"], season)
+        rs = roster.get(r["player_id"])
+        if rs and t not in rs and o in rs and t not in genuine[r["player_id"]]:
+            r["team"], r["opponent_team"] = r["opponent_team"], r["team"]
+            flipped += 1
+    return flipped
+
+
+def aggregate_weekly(paths, games, rosters=None):
     """One pass over every weekly file (REG + POST). Returns all per-player tallies."""
     A = {
         "reg": defaultdict(lambda: [0] * len(GKEYS)),       # (pid, season)
@@ -226,10 +288,16 @@ def aggregate_weekly(paths, games):
         "best": defaultdict(lambda: defaultdict(float)),    # pid -> {key: best}
         "teams": defaultdict(set),                          # pid -> franchises
         "info": {},                                         # pid -> (name, pos)
+        "stint": {},                                        # (pid, franchise, season) -> [week mask, REG vector]
+        "post_team": {},                                    # (pid, season) -> franchise in the playoffs
     }
+    flipped = 0
     for season in sorted(paths):
         check_columns(paths[season])
-        for r in rows(paths[season]):
+        season_rows = list(rows(paths[season]))
+        if rosters:
+            flipped += fix_teams(season_rows, season, rosters.get(season, {}))
+        for r in season_rows:
             pid = r["player_id"]
             if not pid or not r["player_display_name"]:
                 continue
@@ -238,7 +306,16 @@ def aggregate_weekly(paths, games):
             v = game_vector(r)
             fr = franchise(r["team"], season)
             A["info"][pid] = (r["player_display_name"], pos_of(r["position"]))
-            A["teams"][pid].add(fr)
+            if fr in FRANCHISES:
+                A["teams"][pid].add(fr)
+                st = A["stint"].get((pid, fr, season))
+                if st is None:
+                    st = A["stint"][(pid, fr, season)] = [0, [0] * len(GKEYS)]
+                week = int(r["week"] or 0)
+                if 1 <= week <= 31:
+                    st[0] |= 1 << (week - 1)
+                if kind == "REG":
+                    add_into(st[1], v)
             if kind == "REG":
                 add_into(A["reg"][(pid, season)], v)
                 add_into(A["fran"][(pid, fr)], v)
@@ -254,10 +331,13 @@ def aggregate_weekly(paths, games):
                     b[key] = max(b[key], val)
             else:
                 add_into(A["post"][(pid, season)], v)
+                if fr in FRANCHISES:
+                    A["post_team"][(pid, season)] = fr
                 if kind == "SB":
                     add_into(A["sb"][pid], v)
                 if kind == "CON":
                     A["cc"][pid] += 1
+    A["flipped"] = flipped
     return A
 
 
@@ -361,7 +441,8 @@ def build_careers(cache_dir, reg_paths, current, players_csv):
         start, end = int(r["season"]), int(float(r["to"] or r["season"]))
         meta = {"year": start, "round": int(r["round"] or 0), "pick": int(r["pick"] or 0),
                 "team": franchise(r["team"], start), "probowls": int(num(r["probowls"])),
-                "allpro": int(num(r["allpro"])), "hof": r["hof"] in ("TRUE", "True", "1")}
+                "allpro": int(num(r["allpro"])), "hof": r["hof"] in ("TRUE", "True", "1"),
+                "college": (r.get("college") or "").strip()}
         p = people.get(r["gsis_id"])
         if p is None:
             group = pos_group(pos_of(r["position"]))
@@ -422,6 +503,69 @@ def add_legends(path, people, by_name):
             p["to"] = max(p["to"], end or 0)
 
 
+def apply_gaps(scopes, keys, people, A, reg_seasons):
+    """Drop a gap stat from single-season scopes inside the gap, and mark it
+    unknown for anyone whose total in a multi-season scope includes a gap season."""
+    post_seasons = defaultdict(set)
+    for (pid, y) in A["post"]:
+        post_seasons[pid].add(y)
+    fr_seasons = defaultdict(set)
+    for (pid, fr, y) in A["stint"]:
+        fr_seasons[(pid, fr)].add(y)
+    counts = {}
+    for sid, sc in scopes.items():
+        for key, gap in GAPS.items():
+            if key not in sc["keys"]:
+                continue
+            kind = sc["kind"]
+            if kind in ("season", "post", "decade"):
+                y = int(sid.split("-")[1][:4])
+                years = range(y, y + 10) if kind == "decade" else [y]
+                if any(t in gap for t in years):
+                    sc["keys"] = [k for k in sc["keys"] if k != key]
+                    sc["s"].pop(key, None)
+                    counts[sid] = "dropped"
+                continue
+            tags = sc.get("tags") or {}
+            u = sc.setdefault("u", {})
+            n = 0
+            for m in sc["m"]:
+                gs = people[keys[m]]["gsis"]
+                if kind in ("rookie", "final"):
+                    hit = tags.get(m) in gap
+                elif kind in ("postcareer", "superbowl"):
+                    hit = any(t in gap for t in post_seasons.get(gs, ()))
+                elif kind == "franchise":
+                    hit = any(t in gap for t in fr_seasons.get((gs, sid.split("-", 1)[1]), ()))
+                else:
+                    hit = any(t in gap for t in reg_seasons.get(gs, ()))
+                    if hit and kind == "career":
+                        hit = career_gap(people[keys[m]], key)
+                if hit:
+                    u.setdefault(str(m), set()).add(key)
+                    n += 1
+            if n:
+                counts[sid] = n
+    for sc in scopes.values():
+        if "u" in sc:
+            sc["u"] = {i: "|".join(sorted(ks)) for i, ks in sc["u"].items() if ks}
+    return {k: v for k, v in counts.items() if k in ("career", "decade-2000s", "peak", "franchise-ARI", "season-2005")}
+
+
+def unknown_keys(p):
+    """Career stats we can't total for this person. Anyone whose whole career
+    is in the 1999+ game logs, or who has a draft_picks career line, is fully
+    known. Older players known only from Wikipedia lists have just the stats
+    those lists carry; the rest are unknown, not zero."""
+    pre = p.get("pre99") or p["key"].startswith(("w:", "d:"))
+    if p["active"] or not pre:
+        return []
+    if p["draft"] is not None:
+        return []
+    legend = p["legend"] or {}
+    return [k for k in CKEYS if k not in legend]
+
+
 def career_value(p, k):
     sums = p["sums"][k]
     draft = p["draft"][k] if p["draft"] else 0
@@ -450,6 +594,7 @@ def roster_facts(cache_dir, current, last_post, champions, people):
         by_name[norm(p["name"])].append(p)
     teams = defaultdict(set)
     rings = defaultdict(int)
+    seasons = defaultdict(lambda: defaultdict(set))  # key -> season -> franchises on a roster
     for y in range(1966, current + 1):
         path = fetch(cache_dir, "rosters", f"roster_{y}.csv", fresh=y >= current - 1)
         if not path:
@@ -466,10 +611,11 @@ def roster_facts(cache_dir, current, last_post, champions, people):
                 continue
             if r["status"] not in ("DEV", "CUT", "EXE", "NWT"):
                 teams[p["key"]].add(fr)
+                seasons[p["key"]][y].add(fr)
             on_title_roster = r["status"] in ("ACT", "RES", "INA") and (y < 2002 or r.get("game_type") == "SB")
             if champ and fr == champ and y >= FIRST and on_title_roster:
                 rings[p["key"]] += 1
-    return teams, rings
+    return teams, rings, seasons
 
 
 def wiki_team_facts(path):
@@ -528,6 +674,7 @@ def progress(cache_dir, season):
 
 def main():
     cache_dir, legends_path, wiki_path, out_dir = sys.argv[1:5]
+    awards_path = sys.argv[5] if len(sys.argv) > 5 else os.path.join(os.path.dirname(legends_path), "awards.json")
     os.makedirs(cache_dir, exist_ok=True)
     current = find_seasons(cache_dir)
     week_done, prog = progress(cache_dir, current)
@@ -551,14 +698,17 @@ def main():
         rec = {"birth": r["birth_date"], "head": headshot_key(r["headshot"]), "status": r["status"],
                "rookie": int(num(r["rookie_season"])) or None, "last": int(num(r["last_season"])) or None,
                "draft_year": int(num(r["draft_year"])), "draft_round": int(num(r["draft_round"])),
-               "draft_pick": int(num(r["draft_pick"])), "draft_team": r["draft_team"], "gsis": r["gsis_id"]}
+               "draft_pick": int(num(r["draft_pick"])), "draft_team": r["draft_team"], "gsis": r["gsis_id"],
+               "college": (r.get("college_name") or "").strip(), "ht": int(num(r.get("height"))),
+               "wt": int(num(r.get("weight")))}
         if r["gsis_id"]:
             players_csv[r["gsis_id"]] = rec
         if r["pfr_id"]:
             by_pfr[r["pfr_id"]] = rec
 
     print("weekly pass…", flush=True)
-    A = aggregate_weekly(week_paths, games)
+    A = aggregate_weekly(week_paths, games, roster_sets(cache_dir, sorted(week_paths), current))
+    print(f"  {A['flipped']} weekly rows had the opponent as the player's team; corrected", flush=True)
     qbs = qb_records(games)
 
     print("careers…", flush=True)
@@ -582,7 +732,7 @@ def main():
             p["from"], p["to"] = min(seasons), max(seasons)
 
     print("rosters…", flush=True)
-    roster_teams, rings = roster_facts(cache_dir, current, last_post, champions, people)
+    roster_teams, rings, roster_seasons = roster_facts(cache_dir, current, last_post, champions, people)
 
     reg_seasons = defaultdict(list)
     for (pid, s) in A["reg"]:
@@ -591,6 +741,39 @@ def main():
     keys = sorted(people, key=lambda k: (norm(people[k]["name"]), people[k]["from"]))
     idx = {k: i for i, k in enumerate(keys)}
     gsis_key = {people[k]["gsis"]: k for k in keys if people[k]["gsis"]}
+
+    teams_po = AD.playoff_runs(games, franchise)
+
+    # ---- awards (committed Wikipedia snapshot), matched by name and season
+    presence = defaultdict(set)
+    for k, by_season in roster_seasons.items():
+        presence[k].update(by_season)
+    for (pid, s) in A["reg"]:
+        if pid in gsis_key:
+            presence[gsis_key[pid]].add(s)
+    award_snap = {}
+    if awards_path and os.path.exists(awards_path):
+        with open(awards_path, encoding="utf8") as f:
+            award_snap = json.load(f)
+    season_teams = defaultdict(lambda: defaultdict(set))
+    for k, by_season in roster_seasons.items():
+        for s_, frs in by_season.items():
+            season_teams[k][s_] |= frs
+    for (pid, fr, s_) in A["stint"]:
+        if pid in gsis_key:
+            season_teams[gsis_key[pid]][s_].add(fr)
+    won, missed = AD.match_awards(award_snap, people, presence, season_teams)
+    print(f"awards: {sum(len(v) for v in won.values())} matched, {len(missed)} dropped", flush=True)
+    # Each award is complete (every winner matched) from the season after its last miss.
+    award_cover = {}
+    for aid in AD.AWARD_IDS:
+        rows_ = award_snap.get(aid) or []
+        if rows_:
+            miss = [int(m.split()[1]) for m in missed if m.split()[0] == aid]
+            award_cover[aid] = [max(miss) + 1 if miss else rows_[0][0], rows_[-1][0]]
+    recent_missed = [m for m in missed if int(re.search(r" (\d{4}) ", m).group(1)) >= FIRST]
+    if recent_missed:
+        print("  unmatched since 1999:", "; ".join(recent_missed))
 
     # ---- players.json
     prow = []
@@ -608,19 +791,22 @@ def main():
             # Undrafted is knowable only where draft records exist (1980+).
             dyear, dround, dpick, dteam = (-1 if debut and debut >= 1980 else 0), 0, 0, ""
         gs = p["gsis"]
-        tset = set(roster_teams.get(k, set())) | (A["teams"].get(gs, set()) if gs else set())
+        tset = (set(roster_teams.get(k, set())) | (A["teams"].get(gs, set()) if gs else set())) & set(FRANCHISES)
         active = bool(gs) and (current in reg_seasons.get(gs, []) or
                                (pc.get("status") in ("ACT", "RES", "INA", "PUP") and (pc.get("last") or 0) >= current))
         by = int(pc["birth"][:4]) if pc.get("birth") else 0
+        college = AD.college_name((dm or {}).get("college") or pc.get("college", ""))
         prow.append([
             k,
             p["name"], p["pos"], p["from"], p["to"] if not active else current, int(active),
             dyear, dround, dpick, dteam, "|".join(sorted(tset)), pc.get("head", ""), by,
             dm["probowls"] if dm else -1, dm["allpro"] if dm else -1, int(dm["hof"]) if dm else 0,
             rings.get(k, 0),
+            college, pc.get("ht", 0), pc.get("wt", 0), AD.awards_text(won.get(k, [])), 0,
         ])
     pcols = ["id", "name", "pos", "from", "to", "active", "draftYear", "draftRound", "draftPick",
-             "draftTeam", "teams", "head", "birthYear", "probowls", "allpro", "hof", "rings"]
+             "draftTeam", "teams", "head", "birthYear", "probowls", "allpro", "hof", "rings",
+             "college", "ht", "wt", "awards", "fame"]
 
     scopes = {}
 
@@ -692,6 +878,7 @@ def main():
                    "franchises", "rec_yds_30", "rush_yds_30"])
     career_keys = CKEYS + extra_keys
     career_mv = []
+    career_unknown = {}
     dropped = 0
     for k in keys:
         p = people[k]
@@ -714,6 +901,9 @@ def main():
                 r30[0] += v[GI["rec_yds"]]
                 r30[1] += v[GI["rush_yds"]]
         vals = [career_value(p, c) for c in CKEYS]
+        unk = unknown_keys(p)
+        if unk:
+            career_unknown[str(idx[k])] = "|".join(unk)
         vals += [tot[GI[x]] for x in GKEYS if x not in CKEYS]
         vals += [t.get("g100rec", 0), t.get("g100rush", 0), t.get("g300pass", 0), t.get("g400pass", 0),
                  t.get("gmulti_td", 0),
@@ -729,6 +919,10 @@ def main():
                  r30[0], r30[1]]
         career_mv.append((k, vals))
     scope("career", career_mv, career_keys, "Careers", "career")
+    scopes["career"]["u"] = {i: set(ks.split("|")) for i, ks in career_unknown.items()}
+    gap_counts = apply_gaps(scopes, keys, people, A, reg_seasons)
+    print(f"  source gaps: {gap_counts}", flush=True)
+    print(f"  career: {len(career_unknown)} older players with some totals unknown", flush=True)
 
     # ---- teams
     last_done_team = last_done
@@ -744,14 +938,102 @@ def main():
         "seasons": {str(s): {f: [v["w"], v["pf"], v["pa"]] for f, v in recs.items()}
                     for s, recs in sorted(by_season.items())},
         "champions": {str(k): v for k, v in sorted(champions.items())},
+        "playoffs": {str(s): dict(sorted(v.items())) for s, v in sorted(teams_po.items())},
         "lastDone": last_done,
     }
 
+    # ---- fame: orders players for difficulty only, never shown
+    raw_fame = {}
+    for k in keys:
+        p = people[k]
+        row = prow[idx[k]]
+        gs = p["gsis"]
+        since = defaultdict(float)
+        for s in (reg_seasons.get(gs, []) if gs else []):
+            v = A["reg"][(gs, s)]
+            since["tackles"] += v[GI["tackles"]]
+            since["fg"] += v[GI["fg"]]
+        if gs in qbs:
+            since["qb_starts"] = qbs[gs].get("qb_starts", 0)
+        classic = {c: career_value(p, c) for c in CKEYS}
+        honors = {"probowls": row[13], "allpro": row[14], "hof": row[15], "awards": len(won.get(k, []))}
+        raw_fame[k] = AD.fame_raw(classic, since, honors)
+    for k, f in AD.percentiles(raw_fame).items():
+        prow[idx[k]][-1] = f
+
+    # ---- arcade: rosters, franchise lines, QB starts, passing pairs, season lines
+    print("arcade files…", flush=True)
+    starts = AD.qb_starts(games, franchise)
+    rosters = defaultdict(lambda: defaultdict(list))
+    fran = defaultdict(lambda: defaultdict(list))
+    for (pid, fr, s), (mask, vec) in sorted(A["stint"].items(), key=lambda kv: (kv[0][2], kv[0][1])):
+        k = key_of(pid)
+        if k is None or fr not in FRANCHISES:
+            continue
+        rosters[fr][s] += [idx[k], mask]
+        q = starts.get((pid, fr, s), [0, 0, 0, 0])
+        vals = [tidy(vec[GI[c]]) for c in AD.FRAN_KEYS[:-AD.QB_KEYS]] + list(q)
+        if any(vals):
+            fran[fr][s].append([idx[k]] + AD.trim(vals))
+    # A starter with no stat row that week still started; keep him on the line.
+    for (qb, fr, s), q in starts.items():
+        k = key_of(qb)
+        if k is None or fr not in FRANCHISES or (qb, fr, s) in A["stint"]:
+            continue
+        fran[fr][s].append([idx[k]] + AD.trim([0] * (len(AD.FRAN_KEYS) - AD.QB_KEYS) + list(q)))
+
+    pbp_paths = {y: p for y in range(FIRST, current + 1)
+                 if (p := AD.pbp_path(cache_dir, y, fresh(y), fetch_url))}
+    pairs = AD.passing_pairs(pbp_paths)
+    passing = defaultdict(list)
+    for (qb, rec), row in pairs.items():
+        a, b = key_of(qb), key_of(rec)
+        if a is None or b is None or a == b:
+            continue
+        passing[idx[a]] += [idx[b], row[0], tidy(row[1]), row[2], row[3], tidy(row[4]), row[5], row[6], row[7]]
+
+    lines = defaultdict(dict)
+    stint_teams = defaultdict(list)  # (pid, season) -> franchises in order of first game
+    for (pid, fr, s), (mask, _) in A["stint"].items():
+        stint_teams[(pid, s)].append((mask & -mask, fr))
+    for k in keys:
+        p = people[k]
+        gs = p["gsis"]
+        rows_ = []
+        seen = set()
+        for s in sorted(reg_seasons.get(gs, []) if gs else []):
+            teams_ = [fr for _, fr in sorted(stint_teams.get((gs, s), []))]
+            vec = A["reg"][(gs, s)]
+            rows_.append([s, "|".join(teams_), 0] + AD.trim([tidy(vec[GI[c]]) for c in AD.LINE_KEYS]))
+            seen.add(s)
+        for s in sorted({y for (q, y) in A["post"] if q == gs} if gs else []):
+            vec = A["post"][(gs, s)]
+            rows_.append([s, A["post_team"].get((gs, s), ""), 1] + AD.trim([tidy(vec[GI[c]]) for c in AD.LINE_KEYS]))
+        for s, frs in sorted(roster_seasons.get(k, {}).items()):
+            if s not in seen:
+                rows_.append([s, "|".join(sorted(frs)), 2])
+        if rows_:
+            rows_.sort(key=lambda r: (r[0], r[2]))
+            lines[idx[k] % AD.SHARDS][idx[k]] = rows_
+
     # ---- write
-    blob = json.dumps([prow, sorted(scopes)], separators=(",", ":"), ensure_ascii=False)
-    version = hashlib.sha1((blob + json.dumps(teams_out, sort_keys=True)).encode()).hexdigest()[:10]
+    blob = json.dumps([prow, scopes], sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    arcade_blob = json.dumps([rosters, fran, passing, lines, award_cover], sort_keys=True, separators=(",", ":"))
+    version = hashlib.sha1((blob + json.dumps(teams_out, sort_keys=True) + arcade_blob).encode()).hexdigest()[:10]
     write_json(os.path.join(out_dir, "players.json"), {"v": version, "cols": pcols, "rows": prow})
     write_json(os.path.join(out_dir, "teams.json"), {"v": version, **teams_out})
+    write_json(os.path.join(out_dir, "rosters.json"), {
+        "v": version, "first": FIRST,
+        "teams": {fr: {str(s): v for s, v in sorted(by.items())} for fr, by in sorted(rosters.items())}})
+    for fr, by in fran.items():
+        write_json(os.path.join(out_dir, "franchise", f"{fr}.json"), {
+            "v": version, "keys": AD.FRAN_KEYS, "seasons": {str(s): v for s, v in sorted(by.items())}})
+    write_json(os.path.join(out_dir, "passing.json"), {
+        "v": version, "cols": ["to", "rec", "yds", "td", "prec", "pyds", "ptd", "first", "last"],
+        "by": {str(k): v for k, v in sorted(passing.items())}})
+    for n in range(AD.SHARDS):
+        write_json(os.path.join(out_dir, "lines", f"{n}.json"), {
+            "v": version, "keys": AD.LINE_KEYS, "p": {str(k): v for k, v in sorted(lines[n].items())}})
     meta_scopes = []
     for sid, sc in sorted(scopes.items()):
         counts = {k: len(sc["s"][k]) // 2 for k in sc["keys"]}
@@ -763,12 +1045,14 @@ def main():
             members = set(sc["s"]["rush_td"][::2]) | set(sc["s"]["rec_td"][::2])
             derived["total_td"] = len(members)
         write_json(os.path.join(out_dir, "scopes", f"{sid}.json"),
-                   {"v": version, "keys": sc["keys"], "m": sc["m"], "s": sc["s"], **({"tags": sc["tags"]} if "tags" in sc else {})})
+                   {"v": version, "keys": sc["keys"], "m": sc["m"], "s": sc["s"], **({"tags": sc["tags"]} if "tags" in sc else {}),
+                    **({"u": sc["u"]} if sc.get("u") else {})})
         meta_scopes.append({"id": sid, "kind": sc["kind"], "label": sc["label"], "players": len(sc["m"]),
                             "counts": {**counts, **derived}})
     meta = {"v": version, "built": time.strftime("%Y-%m-%d"), "current": current, "lastDone": last_done,
             "lastPost": last_post, "weekDone": week_done, "progress": prog, "seasonOver": season_over,
-            "players": len(prow), "scopes": meta_scopes}
+            "players": len(prow), "scopes": meta_scopes, "shards": AD.SHARDS,
+            "pbpSeasons": [min(pbp_paths), max(pbp_paths)] if pbp_paths else [], "awards": award_cover}
     write_json(os.path.join(out_dir, "meta.json"), meta)
     total = sum(os.path.getsize(os.path.join(dp, f)) for dp, _, fs in os.walk(out_dir) for f in fs)
     print(f"v{version}: {len(prow)} players, {len(scopes)} scopes, career dropped {dropped}, "

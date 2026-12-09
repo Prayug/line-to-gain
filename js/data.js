@@ -15,7 +15,19 @@ function toPlayer(cols, row, i) {
     draftYear: r.draftYear, draftRound: r.draftRound, draftPick: r.draftPick, draftTeam: r.draftTeam,
     teams: r.teams ? r.teams.split('|') : [], head: r.head, birthYear: r.birthYear,
     probowls: r.probowls, allpro: r.allpro, hof: !!r.hof, rings: r.rings,
+    college: r.college || '', ht: r.ht || 0, wt: r.wt || 0, awards: parseAwards(r.awards), fame: r.fame || 0,
   };
+}
+
+// "MVP:2013,2014|OPOY:2013" -> { MVP: [2013, 2014], OPOY: [2013] }
+function parseAwards(text) {
+  const out = {};
+  if (!text) return out;
+  for (const part of String(text).split('|')) {
+    const [id, years] = part.split(':');
+    if (id && years) out[id] = years.split(',').map(Number);
+  }
+  return out;
 }
 
 function wrapScope(raw) {
@@ -26,10 +38,13 @@ function wrapScope(raw) {
     for (let i = 0; i < flat.length; i += 2) m.set(flat[i], flat[i + 1]);
     maps[k] = m;
   }
+  // Older players known only from Wikipedia lists: these totals aren't in the data.
+  const unknown = new Map(Object.entries(raw.u || {}).map(([i, ks]) => [+i, new Set(ks.split('|'))]));
   return {
     keys: raw.keys,
     members: new Set(raw.m),
     tags: raw.tags || {},
+    unknown,
     has: k => k in maps,
     raw: (k, idx) => (maps[k] ? maps[k].get(idx) || 0 : 0),
   };
@@ -52,6 +67,7 @@ export function makeData(meta, playersJson, teamsJson, loadJson) {
   const players = playersJson.rows.map((row, i) => toPlayer(playersJson.cols, row, i));
   const byId = new Map(players.map(p => [p.id, p]));
   const scopes = new Map();
+  const files = new Map();
   const teamName = new Map(teamsJson.teams.map(t => [t.id, t]));
   return {
     meta,
@@ -64,6 +80,19 @@ export function makeData(meta, playersJson, teamsJson, loadJson) {
     teamSeasons: teamsJson.seasons,
     champions: teamsJson.champions,
     scopeInfo: id => meta.scopes.find(s => s.id === id),
+    // Any other versioned file (rosters, franchise lines, passing, season
+    // lines), fetched once and checked against this build.
+    json(path) {
+      if (!files.has(path)) {
+        const p = loadJson(path).then(raw => {
+          if (raw.v !== meta.v) throw new StaleDataError(path);
+          return raw;
+        });
+        p.catch(() => files.delete(path));
+        files.set(path, p);
+      }
+      return files.get(path);
+    },
     scope(id) {
       if (!scopes.has(id)) {
         const p = id === 'honors'

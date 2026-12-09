@@ -31,6 +31,16 @@ export function statValue(scope, statId, idx) {
   return r1(parts ? parts.reduce((s, k) => s + scope.raw(k, idx), 0) : scope.raw(statId, idx));
 }
 
+// False when the stat (or any part of it) is a total we don't have for this
+// player: some pre-1999 careers are only partly on record.
+export function statKnown(scope, statId, idx) {
+  const u = scope.unknown?.get(idx);
+  if (!u) return true;
+  const parts = STATS[statId]?.parts || [statId];
+  return !parts.some(k => u.has(k));
+}
+export const UNKNOWN_WHY = 'Can’t check: that total isn’t fully on record for this older career';
+
 const teamLabel = (D, f) => D.team(f)?.name || f;
 
 // ---------------------------------------------------------------- scopes
@@ -95,7 +105,7 @@ export function resolveScope(form, D, rng, opts = {}) {
 
 // Career-scope stats beyond the classic set count games since 1999; the
 // round says so instead of calling it a career total.
-function relabelForStat(scope, statId) {
+export function relabelForStat(scope, statId) {
   if (scope.kind === 'career' && !ALL_TIME_STATS.has(statId)) {
     const post = STATS[statId]?.badge === 'Postseason';
     return { ...scope, label: 'Since 1999', sub: post ? 'Playoff games since 1999' : 'Regular-season games since 1999' };
@@ -108,7 +118,7 @@ function relabelForStat(scope, statId) {
 }
 
 // Who a stat can honestly be counted for, beyond appearing in the scope.
-const COVERAGE = {
+export const COVERAGE = {
   probowls: { test: p => p.probowls >= 0, why: 'Pro Bowl records cover players drafted since 1980' },
   allpro: { test: p => p.allpro >= 0, why: 'All-Pro records cover players drafted since 1980' },
   rec_yds_30: { test: p => p.birthYear >= 1969, why: 'Turned 30 before 1999, outside our game logs' },
@@ -132,7 +142,7 @@ const NOT_IN_SCOPE = {
   honors: () => 'No record',
 };
 
-function ruleText(rule, D, key = 'label') {
+export function ruleText(rule, D, key = 'label') {
   const R = RESTRICTIONS[rule.id];
   const p = R.param === 'team' ? teamLabel(D, rule.param) : rule.param;
   return R[key].replace('{P}', p);
@@ -159,7 +169,7 @@ function ruleParam(id, D, rng) {
 // support the draft (too few players with the stat).
 // Everyone eligible for a spec with a positive value, best first.
 // unrestricted counts the pool before eligibility rules narrow it.
-async function playerPool(D, spec) {
+export async function playerPool(D, spec) {
   const statDef = STATS[spec.stat];
   const scope = await D.scope(spec.scope.id);
   if (!scope.has(statDef.parts ? statDef.parts[0] : spec.stat)) return null;
@@ -170,6 +180,7 @@ async function playerPool(D, spec) {
   for (const idx of scope.members) {
     const p = D.players[idx];
     if (cover && !cover.test(p)) continue;
+    if (!statKnown(scope, spec.stat, idx)) continue;
     const v = statValue(scope, spec.stat, idx);
     if (v <= 0) continue;
     unrestricted++;
@@ -487,6 +498,7 @@ export function eligibility(D, round, scope, player, takenBy) {
   }
   const cover = COVERAGE[round.stat.id];
   if (cover && !cover.test(player)) return { ok: false, reason: cover.why };
+  if (!statKnown(scope, round.stat.id, player.i)) return { ok: false, reason: 'Total not on record' };
   for (const r of round.rules) {
     if (!RESTRICTIONS[r.id].test(player, r.param)) return { ok: false, reason: r.fail };
   }

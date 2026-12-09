@@ -63,6 +63,12 @@ export const STATS = {
 
 // Career-scope stats that are complete all-time careers. Everything else in
 // the career file counts games since 1999 and says so.
+// First season whose play-by-play totals match official numbers for a stat.
+// Sack credit before 2011 often misses or misplaces a sack (checked against
+// official career lines), so season sack values from earlier years aren't
+// used; the data build marks totals that include them as unknown.
+export const TRUSTED_FROM = { sacks: 2011 };
+
 export const ALL_TIME_STATS = new Set(['pass_yds', 'pass_td', 'rush_yds', 'rush_td', 'rec_yds', 'rec_td', 'rec', 'scrim_yds', 'total_td', 'sacks', 'ints']);
 
 export const TEAM_STATS = {
@@ -212,10 +218,10 @@ export const PACKS = [
 // tier: highest pack tier offered. restrict: chance a random eligibility rule
 // joins the round. depth: how deep into the leaderboard targets are drawn.
 export const DIFFICULTIES = {
-  rookie: { name: 'Rookie', blurb: 'Big names, small rosters.', tier: 2, restrict: 0.05, depth: 0.6, each: [2, 3] },
+  rookie: { name: 'Casual', blurb: 'Big names, small rosters.', tier: 2, restrict: 0.05, depth: 0.6, each: [2, 3] },
   pro: { name: 'Pro', blurb: 'The default. Some curveballs.', tier: 3, restrict: 0.25, depth: 1, each: [3, 5] },
-  allpro: { name: 'All-Pro', blurb: 'Deeper stats, more rules.', tier: 4, restrict: 0.45, depth: 1.5, each: [3, 6] },
-  hof: { name: 'Hall of Fame', blurb: 'Only true ball knowers survive.', tier: 5, restrict: 0.65, depth: 2.2, each: [4, 8] },
+  allpro: { name: 'Expert', blurb: 'Deeper stats, more rules.', tier: 4, restrict: 0.45, depth: 1.5, each: [3, 6] },
+  hof: { name: 'Sicko', blurb: 'Only true ball knowers survive.', tier: 5, restrict: 0.65, depth: 2.2, each: [4, 8] },
 };
 
 // ---------------------------------------------------------------- modes

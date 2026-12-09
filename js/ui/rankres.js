@@ -2,6 +2,7 @@
 // Each row shows what every player put in that spot, then turns green or red.
 
 import { rankStandings } from '../engine.js';
+import { legacyDone, backLabel, backView } from '../arcade/bridge.js';
 import { esc, fmt, plural } from '../util.js';
 import { avatar, headshot, teamChip, years, scorebug, badgeFor, countUp, confetti, toast, copyText, modal } from './components.js';
 import { store } from '../store.js';
@@ -165,6 +166,10 @@ export function render(ctx) {
       a.innerHTML = `<button class="btn" id="next">${next === 0 ? 'Reveal number 1' : `Reveal number ${next + 1}`}</button><button class="btn-quiet" id="all">Show everything</button>`;
       return;
     }
+    if (match.arcade) {
+      a.innerHTML = `<button class="btn" id="arcade-back">${backLabel(match)}</button><button class="btn-ghost" id="share">Share result</button>`;
+      return;
+    }
     a.innerHTML = `
       ${seriesOver(match) ? '<button class="btn" id="series">See final results</button>' : `<button class="btn" id="again">${match.room ? `Next round · tell friends to tap it too` : 'Next round'}</button>`}
       <button class="btn-ghost" id="share">Share result</button>
@@ -185,6 +190,7 @@ export function render(ctx) {
     const { st, unlocked } = finishRankRound(match);
     let seriesUnlocked = {};
     if (seriesOver(match) && !match.finished) seriesUnlocked = endMatch(match);
+    if (match.arcade) legacyDone(match);
     if (!already) {
       store.state.recent = [{
         when: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' }), kind: 'rank',
@@ -226,7 +232,8 @@ export function render(ctx) {
       b.disabled = true;
       b.textContent = 'Dealing the next list…';
       try { await nextRound(D, match); store.save(); ctx.go('reveal'); } catch (err) { b.disabled = false; b.textContent = 'Next round'; ctx.fail(err); }
-    } else if (b.id === 'series') seriesModal(ctx, match);
+    } else if (b.id === 'arcade-back') ctx.go('arcade', { view: backView(match) });
+    else if (b.id === 'series') seriesModal(ctx, match);
     else if (b.id === 'share') {
       const how = await shareRank({ ...match, players: people }, r, rankStandings(r));
       if (how === 'downloaded') toast('Result image saved');

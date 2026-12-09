@@ -70,8 +70,8 @@ jobs:
           mkdir -p _site/data
           cp index.html favicon.svg _site/
           cp -R css js _site/
-          cp data/meta.json data/players.json data/teams.json _site/data/
-          cp -R data/scopes _site/data/
+          cp data/meta.json data/players.json data/teams.json data/rosters.json data/passing.json _site/data/
+          cp -R data/scopes data/lines data/franchise _site/data/
 
       - uses: actions/configure-pages@v5
 

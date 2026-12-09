@@ -1,50 +1,59 @@
 # Line to Gain
 
-The NFL stat draft party game. Every round deals a stat, a timeframe and a target number. Players take turns drafting real players, and whoever's combined total lands closest to the line wins. Nobody sees a stat until the chains come out.
+An NFL trivia arcade built on real stats. Ten games, one phone or many: draft players toward a line, rank them blind, bid on how many you can name, outlast your friends, and settle it all in the NFL Gauntlet.
 
-Play it at **https://prayug.github.io/line-to-gain/**. Pass one phone around, or play solo.
+Play it at **https://prayug.github.io/line-to-gain/**. Pass one phone around, or play solo. No accounts, no server: everything runs in the browser.
 
-## Modes
+## The games
 
-| Mode | What changes |
-| --- | --- |
-| Classic | Closest to the line wins, over or under |
-| Blind Rank | No line, no draft. Players are revealed one at a time and each one gets locked into a spot on your top 3 to 10 before you see the next. Everyone ranks the same players in the same order; most in the right spot wins, fewest total spots off breaks ties. Pass one phone, or play on everyone's own phone at the same time (below) |
-| Daily Drive | One fixed challenge a day, identical for everyone |
-| Price Is Right | Closest without going over; overshoot and you bust |
-| RedZone | A 15 to 30 second shot clock on every pick; time out and the commish picks for you |
-| No Easy Answers | The obvious top players are banned each round |
-| Gridiron Gauntlet | Five rounds that climb in difficulty, with cumulative points |
-| Two-Minute Drill | Each player gets one chess clock for their whole draft |
-| Sicko Bowl | Obscure categories and eligibility rules only |
+| Game | Players | What you do |
+| --- | --- | --- |
+| **Line to Gain** | 1–8 | The original. A stat, a timeframe and a line; draft real players so your combined total lands closest. Eight variants (below). |
+| **Blind Rank** | 1–8 | Players revealed one at a time; lock each into your top 3–10 before seeing the next. Pass one phone or play on everyone's own phone. |
+| **Call Your Shot** | 1–8 | A category with a known answer count. Bid how many you can name; the next player raises or calls "Prove it". Make the bid or the caller takes the points. Solo: bid against yourself. |
+| **Last Man Standing** | 1–8 | Take turns naming answers to one category. Repeats and wrong answers are strikes; strikes or the clock cost a life. Optional shrinking clock, team mode and category swaps. |
+| **Stat Battles** | 1–8 | Snake-draft a roster from a pool with hidden numbers, then play one player per category in secret. Solo plays Coach Bot. |
+| **Who Am I?** | 1–8 | A mystery player, clues from vague to specific. Fewer clues, more points. Buzz-in or turns. Every clue set points to exactly one player in the data. |
+| **The Connection** | 1–8 | Two or three anchors (players, teams, a college, a draft class). Name a player who links them all; rarer links score more. Every answer shows its evidence. |
+| **Stat Feud** | 1–8 | A hidden top-10 (or 5–20) leaderboard. Uncover it with three strikes; with control mode, the other side can steal the bank. |
+| **The Blind Spot** | 1–8 | Name a player who qualifies; the one with the lowest (or highest) secondary stat wins. Answers are entered in secret, then revealed together with the optimal answer. |
+| **NFL Gauntlet** | 1–8 | The flagship: a tournament across the games with one scoreboard. Quick (3–4 games), Standard (all nine), Marathon, Random, Custom, and a Daily Gauntlet. |
 
-Series can be one round or best of 3, 5 or 7. Every round can be shared as a challenge link that rebuilds the same stat, timeframe, rules and line (in Blind Rank, the same players in the same order).
+**Line to Gain variants:** Classic, Daily Drive, Price Is Right, RedZone, No Easy Answers, Gridiron Gauntlet, Two-Minute Drill and Sicko Bowl.
 
-### Blind Rank on everyone's own phone
+**Difficulty:** Casual, Pro, Expert and Sicko set the fame band players are drawn from. **Presets** narrow the pool: Modern NFL, 2010s, 2000s, Quarterbacks only, Skill positions, Playoff football, Franchise legends, Forgotten players, Hardcore and Complete chaos, or a custom era, position and team filter.
 
-Still no server. The host picks **Own phones** and gets a 7-character room code. Friends tap **Join a friend's game** and enter it (or open the invite link), and every phone deals the same lists in the same order from the shared seed. A check digit catches typos and phones on different days' stats. Everyone ranks at once. Locking your board shows a 6-character board code. Friends' codes can only be entered once your own board is locked, a code can't be read as a ranking, and it only fits its own round. Re-joining a round you already played on that phone brings back your locked board.
+**Dailies:** Daily Drive, Daily Rank, Daily Who Am I?, Daily Feud, Daily Mix (rotates through the games) and the Daily Gauntlet. The same puzzles for everyone on a date, seeded by the date. Only the first run counts. Share text shows results as squares and never names a player or stat.
 
-## Rounds
+**Records:** one profile per player name on this device: games, wins, streaks, head-to-head, bests and achievements. Profiles export to a file and import on another phone (imports merge).
 
-A round combines a **stat**, a **timeframe** and sometimes an **eligibility rule**, all defined as configuration in `js/catalog.js`:
-
-- **Stats (47 player, 15 team):** passing, rushing, receiving, scrimmage and fantasy totals; defense, kicking and returns; 100-yard and 300/400-yard games; 1,000-yard and 10-sack seasons; best single games and seasons; QB starts, wins and playoff wins; Super Bowl and conference title appearances; Pro Bowls, All-Pros and titles; franchise wins, titles, droughts and season scoring.
-- **Timeframes:** any season since 1999, this season so far, decades, any postseason, playoff careers, Super Bowls, careers, rookie and final seasons, and a player's games with one franchise.
-- **Rules:** undrafted, first-round, outside the first round, seventh-rounders, a draft class, a franchise, active or retired, never won a ring, never made a Pro Bowl, journeymen, and positions.
-- **Packs:** Classic, Deep Cuts, Playoff Football, Historical, Team Knowledge and Sicko. **Difficulties:** Rookie, Pro, All-Pro and Hall of Fame.
-
-The engine (`js/engine.js`) only deals a combination when enough players have a nonzero value for every pick. Targets come from the real totals of a random group of strong players, so every line is reachable. Blind Rank draws its list from the stat's gettable band rather than only the leaders: weighted toward well-known names, with no ties and enough of a gap between neighbours that the order is knowable (the gap shrinks with difficulty). Each round is frozen when it's created, including its labels, target and every eligible player's value, so a data refresh mid-game can't change it.
+Every game in progress is saved after each move and resumes after a reload, including clocks.
 
 ## Data and coverage
 
-Built daily by `scripts/build_data.py` from [nflverse](https://github.com/nflverse/nflverse-data), plus two committed Wikipedia snapshots (`data/legends.json`, `data/wiki_teams.json`).
+Built daily by `scripts/build_data.py` from [nflverse](https://github.com/nflverse/nflverse-data), plus committed Wikipedia snapshots (`data/legends.json`, `data/wiki_teams.json`, `data/awards.json`).
 
-- Game logs, seasons, playoffs, team records and QB starts begin with the **1999** season, and rounds built on them say "since 1999".
-- All-time careers for the classic stats (yards, TDs, receptions, sacks, INTs) are complete, merged from season files, nflverse draft records and Wikipedia.
-- Pro Bowls and All-Pros cover players drafted since 1980. Super Bowl titles count from the 1999 season, from rosters.
-- Every round shows whether it counts regular-season or postseason games.
+- Game logs, seasons, playoffs, team records, play-by-play links and QB starts begin with the **1999** season. Questions built on them say so.
+- **All-time careers** (passing, rushing and receiving yards and TDs, receptions, sacks, interceptions) are complete, merged from season files, nflverse draft records (Pro-Football-Reference career lines) and Wikipedia. Sacks became official in 1982 and questions say so. Every other career stat counts games since 1999 only and is labeled that way.
+- **Sacks before 2011:** play-by-play sack credit for 1999–2010 often misses or misplaces a sack. Checked against official career lines, a third of careers that start before 2010 are off, by a median of one sack; careers starting in 2011 or later match. Those seasons are left out of sack questions, and any total that includes them is treated as unknown unless an official career line exists. A sack question is only asked when none of those unknown totals could reach its cutoff, so its answer list is complete.
+- **Tackles** aren't an official NFL stat. These are play-by-play credits, which usually run a few below gamebook totals, and questions say so.
+- **Yardage before 2010** can differ from official totals by a few yards (median 4 over a whole career) where the play-by-play differs from later stat corrections. Career totals use the official lines where they exist.
+- Rosters (franchises a player was on) go back to 1966. Super Bowl titles count from the 1999 season. Pro Bowls and All-Pros cover players drafted since 1980. Awards (MVP, OPOY, DPOY, rookie awards, Comeback, Super Bowl MVP) come from Wikipedia's lists.
+- Unknown is never zero: a player whose total can't be checked "could fit" for uniqueness and isn't counted wrong as an answer.
 
 Not included, because no reliable free source covers them: game-winning drives, fourth-quarter comebacks, non-QB games started and longest touchdowns.
+
+## How it's built
+
+Static ES modules with no build step, served by GitHub Pages.
+
+- `js/engine.js`, `js/catalog.js`: the Line to Gain and Blind Rank round engine and stat catalog.
+- `js/arcade/questions.js`: the shared question engine (list questions, leaderboards, Blind Spot questions) with coverage labels and conservative checks.
+- `js/arcade/whoami.js`, `connect.js`, `battles.js`: generators for Who Am I?, The Connection and Stat Battles.
+- `js/arcade/logic.js`: every game's rules as plain state machines with no DOM, which is what the simulations drive.
+- `js/arcade/games/*.js`: one screen per game, loaded only when played. `js/ui/arcade.js` is the shared frame (setup, header, save/resume, results).
+- `js/arcade/gauntlet.js`, `daily.js`, `dailies.js`, `records.js`, `bridge.js`: the Gauntlet, dailies, profiles and the bridge to the original Line to Gain and Blind Rank screens.
+- `js/facts.js`: lazily loaded rosters, play-by-play pass links, franchise and season lines.
 
 ## Development
 
@@ -64,6 +73,8 @@ node --test tests/*.test.js
 python3 -m unittest discover -s scripts -p 'test_*.py'
 ```
 
-The built stat files (`data/meta.json`, `data/players.json`, `data/teams.json`, `data/scopes/`) are generated by the daily workflow and deployed, not committed. `scripts/fetch_legends.py` and `scripts/fetch_wiki_teams.py` refresh the Wikipedia snapshots and rarely need to run (after each Super Bowl for the team one).
+`LTG_SIM=10 node --test tests/*.test.js` runs the game simulations ten times longer.
 
-Progress, profiles and match history live in the browser's local storage. Fan-made; not affiliated with the NFL.
+The built stat files (`data/meta.json`, `players.json`, `teams.json`, `rosters.json`, `passing.json`, `scopes/`, `lines/`, `franchise/`) are generated by the daily workflow, tested and deployed, not committed. `scripts/fetch_legends.py`, `fetch_wiki_teams.py` and `fetch_awards.py` refresh the Wikipedia snapshots and rarely need to run.
+
+Progress, profiles and saved games live in the browser's local storage. Fan-made; not affiliated with the NFL.

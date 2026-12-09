@@ -1,27 +1,20 @@
-import { MODES, MODE_ORDER } from '../catalog.js';
-import { dailyRound } from '../engine.js';
-import { esc, fmt, todayKey } from '../util.js';
-import { fieldSvg, modeArt } from './art.js';
-import { odometer, rollOdometer, badgeFor, avatar } from './components.js';
+// The arcade home: every game as a tile, the Gauntlet, today's dailies,
+// anything left mid-game, and recent results.
+
+import { MODES } from '../catalog.js';
+import { esc } from '../util.js';
+import { avatar } from './components.js';
 import { store } from '../store.js';
 import { joinModal } from './room.js';
+import { GAMES, GAME } from '../arcade/catalog.js';
+import { GAME_ICONS } from '../arcade/icons.js';
+import { arcade } from '../arcade/session.js';
+import { arcadeProfile } from '../arcade/records.js';
+import { DAILY_TYPES, dailyDone } from '../arcade/dailies.js';
+import { todayKey } from '../util.js';
 
-// Prompts in the style the game deals, rotating through the ticker.
-const EXAMPLES = [
-  ['Draft 4 former Seahawks', 'with 15,000 combined career receiving yards', 15000],
-  ['3 undrafted players', '14,700 career receiving yards between them', 14700],
-  ['5 quarterbacks taken after round 1', 'combined for 100,000 passing yards', 100000],
-  ['4 franchises', '25 combined Super Bowl appearances', 25],
-  ['3 rookies', '2,700 receiving yards in their first season', 2700],
-  ['2 players', 'the most passing yards in a single game: 1,175 combined', 1175],
-  ['3 tight ends from the 2000s', '7 receiving touchdowns. Exactly.', 7],
-  ['4 quarterbacks', '74 career playoff touchdown passes', 74],
-];
-
-const MODE_COLOR = {
-  classic: 'var(--stick)', blindrank: '#9ad1ff', daily: 'var(--first-down)', pir: 'var(--first-down)', redzone: 'var(--danger)',
-  noeasy: '#ff9aa5', gauntlet: '#9ad1ff', twominute: 'var(--danger)', sicko: '#c9a0ff',
-};
+// Line to Gain's own variants keep their place under the arcade.
+const VARIANTS = ['daily', 'pir', 'redzone', 'noeasy', 'gauntlet', 'twominute', 'sicko'];
 
 // Where an unfinished game picks back up.
 export function resumeScreen(r) {
@@ -33,124 +26,104 @@ export function resumeScreen(r) {
   return r.done ? 'results' : r.picks.length ? 'draft' : 'reveal';
 }
 
+const pips = n => `<span class="ac-pips" aria-label="Difficulty ${n} of 4">${[1, 2, 3, 4].map(k => `<i class="${k <= n ? 'on' : ''}"></i>`).join('')}</span>`;
+
+function recordLine(g, me) {
+  if (!me) return '';
+  const p = store.profiles[me.toLowerCase().replace(/\s+/g, ' ').trim()] || null;
+  if (g.id === 'line' || g.id === 'rank') {
+    if (!p) return '';
+    const played = g.id === 'rank' ? p.modeRounds?.blindrank || 0 : (p.rounds || 0) - (p.modeRounds?.blindrank || 0);
+    const won = g.id === 'rank' ? p.modeWins?.blindrank || 0 : (p.wins || 0) - (p.modeWins?.blindrank || 0);
+    return played > 0 ? `${esc(me)}: ${won}–${Math.max(0, played - won)}` : '';
+  }
+  const A = arcadeProfile(me);
+  const rec = A?.games?.[g.id];
+  if (g.id === 'gauntlet') return A?.gauntlets ? `${esc(me)}: ${A.gauntletWins} of ${A.gauntlets} won` : '';
+  return rec?.played ? `${esc(me)}: ${rec.won}–${rec.played - rec.won}` : '';
+}
+
 export function render(ctx) {
   const { D } = ctx;
-  const app = ctx.root;
+  const root = ctx.root;
+  const A = arcade();
   const m = store.state.match;
   const live = m && !m.finished && m.round;
-  const recent = store.state.recent || [];
-  app.innerHTML = `
-    <section class="hero">
-      <div class="hero-field"><div class="field-3d">${fieldSvg({ id: 'hero' })}<div class="fd"></div></div></div>
-      <div class="wrap hero-inner">
-        <div>
-          <p class="kicker">The NFL stat draft · Pass the phone</p>
-          <h1 class="wordmark" aria-label="Line to Gain"><span>Line</span><span>to</span><span>Gain</span></h1>
-          <p class="pitch">You get a stat and a number. Take turns drafting <b>real players</b>. Whoever lands closest to the line wins, and nobody sees a stat until the chains come out.</p>
-          <div class="hero-cta">
-            ${live ? '<button class="btn btn-xl" data-go="resume">Resume game</button>' : '<button class="btn btn-xl" data-mode="classic">Play now</button>'}
-            <button class="btn-ghost" data-mode="daily">Today’s Daily Drive</button>
-            ${live ? '<button class="btn-ghost" data-mode="classic">New game</button>' : ''}
-            <button class="btn-quiet" data-go="join">Join a friend’s game</button>
-          </div>
-        </div>
-        <div class="hero-marker" aria-hidden="true">
-          <div class="sign"><span class="label">The line</span><span class="num" id="heroNum"></span></div>
-          <div class="pole"></div>
-          <p class="caption" id="heroCap"></p>
-        </div>
+  const s = A.session && !A.session.done ? A.session : null;
+  const G = A.gauntlet && !A.gauntlet.done ? A.gauntlet : null;
+  const me = A.players.map(p => p.name.trim()).find(Boolean) || store.state.lobby.players.map(p => p.name.trim()).find(Boolean) || '';
+  const key = todayKey();
+  const recent = [
+    ...(store.state.recent || []).map(r => ({ when: r.when, text: r.headline, sub: `${r.stat} · ${r.scope}`, who: r.winner, game: r.kind === 'rank' ? GAME.rank : GAME.line })),
+    ...A.history.map(h => ({ when: new Date(h.when).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }), at: h.when, text: h.winners?.length === 1 ? `${h.winners[0]} won` : h.players.length === 1 ? h.players[0] : 'Shared win', sub: h.summary || '', game: GAME[h.game] })),
+  ].slice(0, 6);
+
+  const tile = (g, n) => `<button class="ac-tile ${g.id === 'gauntlet' ? 'flagship' : ''}" data-game="${g.id}" style="--ac:${g.accent}; animation: rise .4s ${0.03 * n}s both">
+      <span class="ac-gicon">${GAME_ICONS[g.icon]}</span>
+      <h3>${esc(g.name)}</h3>
+      <span class="tag">${esc(g.tag)}</span>
+      ${g.id === 'gauntlet' ? '<span class="btn go" aria-hidden="true">Run it</span>' : ''}
+      <p class="blurb">${esc(g.blurb)}</p>
+      <span class="foot"><span>${g.players[0] === g.players[1] ? g.players[0] : `${g.players[0]}–${g.players[1]}`} players</span><span>${g.minutes} min</span>${pips(g.level)}<span class="pb">${recordLine(g, me)}</span></span>
+    </button>`;
+
+  root.innerHTML = `<div class="wrap screen">
+    <section class="ac-home-top">
+      <div>
+        <p class="kicker">NFL trivia arcade · one phone or many · real stats</p>
+        <h1>Line to <span>Gain</span></h1>
+        <p class="pitch">Ten games built on every NFL stat line since 1999, plus rosters, drafts and awards going back decades. Pass the phone, call your shot, and find out who knows ball.</p>
       </div>
-      <div class="ticker" aria-live="off">
-        <div class="ticker-tag">Tonight’s card</div>
-        <div class="ticker-body"><p id="tick"></p></div>
+      <div class="ac-home-cta">
+        <button class="btn" data-game="gauntlet">NFL Gauntlet</button>
+        <button class="btn-ghost" data-go="daily">Daily challenges</button>
+        <button class="btn-quiet" data-go="join">Join a friend’s Blind Rank</button>
       </div>
     </section>
+    ${live ? `<div class="ac-resume" style="--ac:var(--stick)"><b>${esc(MODES[m.mode]?.name || 'Line to Gain')}</b><span>Round ${m.roundNo} is waiting.</span><button class="btn-quiet" data-go="resume">Resume</button></div>` : ''}
+    ${s ? `<div class="ac-resume" style="--ac:${GAME[s.game].accent}"><b>${esc(GAME[s.game].name)}</b><span>${esc(s.players.map(p => p.name).join(', '))}${s.gauntlet ? ' · Gauntlet' : ''}</span><button class="btn-quiet" data-go="arcade-resume">Resume</button></div>` : ''}
+    ${G && !s ? `<div class="ac-resume" style="--ac:var(--first-down)"><b>NFL Gauntlet</b><span>${G.legs.filter(l => l.result).length} of ${G.legs.length} games played</span><button class="btn-quiet" data-go="gauntlet">Resume</button></div>` : ''}
 
-    <div class="wrap screen" style="padding-top:0">
-      <div class="sec-title"><h2>Pick your game</h2></div>
-      <div class="modes">
-        ${MODE_ORDER.map((id, n) => {
-          const mode = MODES[id];
-          const cls = id === 'classic' || id === 'blindrank' ? 'feature' : id === 'daily' ? 'wide' : '';
-          return `<button class="mode-card ${cls}" data-mode="${id}" style="--mc:${MODE_COLOR[id]}; animation: rise .5s ${0.05 * n}s both">
-            ${modeArt(id)}
-            <span class="tag">${esc(mode.tag)}</span>
-            <h3>${esc(mode.name)}</h3>
-            <p>${esc(mode.blurb)}</p>
-            ${id === 'classic' ? '<span class="btn go" aria-hidden="true">Play</span>' : ''}
-          </button>`;
-        }).join('')}
-      </div>
+    <div class="sec-title"><h2>The arcade</h2></div>
+    <div class="ac-tiles">${[GAME.gauntlet, ...GAMES.filter(g => g.id !== 'gauntlet')].map(tile).join('')}</div>
 
-      <div class="home-row">
-        <div>
-          <div class="sec-title"><h2>Daily Drive</h2></div>
-          <div class="daily-feature" id="daily">
-            <p class="kicker">${new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</p>
-            <h3>Loading today’s drive…</h3>
-          </div>
-        </div>
-        <div>
-          <div class="sec-title"><h2>Recent results</h2></div>
-          <div class="recent">
-            ${recent.length ? recent.slice(0, 5).map(r => `
-              <div class="recent-item">
-                ${avatar(r.winner, D, 'sm')}
-                <div><b>${esc(r.headline)}</b><br><span>${esc(r.stat)} · ${esc(r.scope)} · ${r.kind === 'rank' ? `ranked ${r.target}` : `line ${fmt(r.target)}`}</span></div>
-                <span>${esc(r.when)}</span>
-              </div>`).join('') : '<p class="empty">No games yet. Results land here after your first round.</p>'}
-          </div>
-        </div>
-      </div>
-      <p class="foot-credit">Stats from <a href="https://github.com/nflverse" target="_blank" rel="noopener">nflverse</a> and Wikipedia, refreshed daily (${esc(D.meta.current)} ${esc(D.meta.progress)}). Fan-made; not affiliated with the NFL. Headshots load from the league’s public image CDN.</p>
-    </div>`;
+    <div class="sec-title"><h2>Today</h2></div>
+    <div class="ac-daily-strip">${DAILY_TYPES.map(t => {
+      const done = me && dailyDone(me, t.id, key);
+      return `<button class="ac-daily ${done ? 'done' : ''}" data-daily="${t.id}"><span class="st">${done ? 'Done today' : 'Daily'}</span><b>${esc(t.name)}</b><span>${esc(t.blurb)}</span></button>`;
+    }).join('')}</div>
 
-  app.addEventListener('click', e => {
-    const b = e.target.closest('[data-mode],[data-go]');
+    <div class="sec-title"><h2>Line to Gain variants</h2></div>
+    <div class="ac-variants">${VARIANTS.map(id => `<button data-mode="${id}">${esc(MODES[id].name)}<small>${esc(MODES[id].tag)}</small></button>`).join('')}</div>
+
+    <div class="sec-title"><h2>Recent results</h2></div>
+    <div class="recent">
+      ${recent.length ? recent.map(r => `
+        <div class="recent-item">
+          ${r.who ? avatar(r.who, D, 'sm') : `<span class="ac-gicon" style="--ac:${r.game?.accent};width:34px;height:34px;padding:6px">${GAME_ICONS[r.game?.icon || 'trophy']}</span>`}
+          <div><b>${esc(r.text)}</b><br><span>${esc(r.game?.name || '')}${r.sub ? ` · ${esc(r.sub)}` : ''}</span></div>
+          <span>${esc(r.when)}</span>
+        </div>`).join('') : '<p class="empty">No games yet. Results land here after your first one.</p>'}
+    </div>
+    <p class="foot-credit">Stats from <a href="https://github.com/nflverse" target="_blank" rel="noopener">nflverse</a> (game logs, play-by-play, rosters, drafts) and Wikipedia (older careers, awards), refreshed daily (${esc(D.meta.current)} ${esc(D.meta.progress)}). Fan-made; not affiliated with the NFL. Headshots load from the league’s public image CDN.</p>
+  </div>`;
+
+  root.addEventListener('click', e => {
+    const b = e.target.closest('[data-game],[data-go],[data-mode],[data-daily]');
     if (!b) return;
     ctx.sfx.whistle();
-    if (b.dataset.go === 'resume') ctx.go(resumeScreen(store.state.match.round));
+    if (b.dataset.game) {
+      const g = GAME[b.dataset.game];
+      if (g.legacy) ctx.go('lobby', { mode: g.legacy });
+      else if (g.id === 'gauntlet') ctx.go('arcade', { view: G ? 'gauntlet' : 'setup', game: 'gauntlet' });
+      else ctx.go('arcade', { view: 'setup', game: g.id });
+    } else if (b.dataset.mode) ctx.go('lobby', { mode: b.dataset.mode });
+    else if (b.dataset.daily) ctx.go('arcade', { view: 'daily', pick: b.dataset.daily });
+    else if (b.dataset.go === 'resume') ctx.go(resumeScreen(store.state.match.round));
+    else if (b.dataset.go === 'arcade-resume') ctx.go('arcade', { view: 'play' });
+    else if (b.dataset.go === 'gauntlet') ctx.go('arcade', { view: 'gauntlet' });
+    else if (b.dataset.go === 'daily') ctx.go('arcade', { view: 'daily' });
     else if (b.dataset.go === 'join') joinModal(ctx);
-    else ctx.go('lobby', { mode: b.dataset.mode });
   });
-
-  // Hero marker and ticker cycle through example rounds.
-  let k = 0;
-  const num = document.getElementById('heroNum');
-  const cap = document.getElementById('heroCap');
-  const tick = document.getElementById('tick');
-  const show = () => {
-    const [who, what, n] = EXAMPLES[k % EXAMPLES.length];
-    num.style.setProperty('--num-size', fmt(n).length > 6 ? 'clamp(54px, 6.4vw, 90px)' : 'clamp(72px, 9vw, 120px)');
-    num.innerHTML = odometer(n);
-    rollOdometer(num, true);
-    cap.textContent = `${who}: ${what}`;
-    tick.textContent = `${who} — ${what}`;
-    tick.style.animation = 'none';
-    void tick.offsetWidth;
-    tick.style.animation = '';
-    k++;
-  };
-  show();
-  const timer = setInterval(show, 4200);
-
-  // Today's daily: computed locally, identical for everyone today.
-  const key = todayKey();
-  dailyRound(D, key, 1, 'snake').then(r => {
-    const el = document.getElementById('daily');
-    if (!el) return;
-    const played = Object.values(store.profiles).map(p => p.dailies?.[key] && { name: p.name, ...p.dailies[key] }).filter(Boolean);
-    el.innerHTML = `
-      <p class="kicker">${new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })} · Same for everyone</p>
-      <h3>${esc(r.stat.label)}</h3>
-      <div class="meta">${badgeFor(r)}<span class="badge">${esc(r.scope.label)}</span>${r.rules.map(x => `<span class="rule-chip">${esc(x.label)}</span>`).join('')}</div>
-      <p class="kicker" style="color:var(--chalk)">${r.n} players · the line is hidden until you start</p>
-      ${played.length ? `<p class="done" style="margin-top:12px">Played today: ${played.map(p => `${esc(p.name)} ${p.pct}% off`).join(' · ')}</p>` : ''}
-      <button class="btn btn-yellow" data-mode="daily">${played.length ? 'Play again' : 'Start today’s drive'}</button>`;
-  }).catch(() => {
-    const el = document.getElementById('daily');
-    if (el) el.querySelector('h3').textContent = 'Today’s drive couldn’t load. Try again later.';
-  });
-
-  return () => clearInterval(timer);
+  return null;
 }

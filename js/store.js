@@ -103,6 +103,8 @@ export function recordRound(match, round, result) {
     const won = solo ? pct <= 5 && !row.bust : winners.has(i) && winners.size === 1;
     const tied = !solo && winners.has(i) && winners.size > 1;
     prof.rounds++;
+    prof.modeRounds = prof.modeRounds || {};
+    prof.modeRounds[round.mode] = (prof.modeRounds[round.mode] || 0) + 1;
     prof.pctTotal = r1(prof.pctTotal + pct);
     prof.bestPct = Math.min(prof.bestPct, pct);
     if (row.off === 0) prof.exact++;

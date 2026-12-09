@@ -1,5 +1,6 @@
 import { MODES } from '../catalog.js';
 import { standings } from '../engine.js';
+import { legacyDone, backLabel, backView } from '../arcade/bridge.js';
 import { esc, fmt, plural, r1 } from '../util.js';
 import { fieldSvg } from './art.js';
 import { avatar, headshot, teamChip, scorebug, badgeFor, countUp, confetti, toast, copyText, modal, replay, ICONS } from './components.js';
@@ -205,7 +206,7 @@ export function render(ctx) {
     if (solo) {
       const row = st.rows[0];
       const pct = r.target ? (100 * row.off) / r.target : 0;
-      const head = row.bust ? 'Bust' : row.off === 0 ? 'Dead on!' : pct <= 2 ? 'Moved the chains' : pct <= 10 ? 'Close call' : 'Short of the sticks';
+      const head = row.bust ? 'Bust' : row.off === 0 ? 'Dead on!' : pct <= 2 ? 'Moved the chains' : pct <= 10 ? 'Close call' : row.diff > 0 ? 'Way past the sticks' : 'Short of the sticks';
       html = `<div class="verdict ${row.bust ? 'tie' : ''}" style="--c:${match.players[0].color}"><h2>${head}</h2>
         <p>${fmt(row.total)} vs the line of ${fmt(r.target)}: ${row.off === 0 ? 'exactly right.' : `${fmt(row.off)} ${unit(row.off)} ${row.diff > 0 ? 'over' : 'short'} (${pct.toFixed(1)}% off).`}</p>${titlesHtml(unlocked)}</div>`;
     } else if (st.winners.length === 1) {
@@ -243,6 +244,10 @@ export function render(ctx) {
       return;
     }
     const over = seriesOver(match);
+    if (match.arcade) {
+      a.innerHTML = `<button class="btn" id="arcade-back">${backLabel(match)}</button><button class="btn-ghost" id="share">Share result</button>`;
+      return;
+    }
     a.innerHTML = `
       ${over ? '<button class="btn" id="series">See final results</button>' : `<button class="btn" id="again">Next round</button>`}
       <button class="btn-ghost" id="share">Share result</button>
@@ -283,6 +288,7 @@ export function render(ctx) {
     }
     let seriesUnlocked = {};
     if (seriesOver(match) && !match.finished) seriesUnlocked = endMatch(match);
+    if (match.arcade) legacyDone(match);
     store.save();
     renderBoard(st, true);
     renderVerdict(st, { ...unlocked, ...mergeUnlocked(unlocked, seriesUnlocked) });
@@ -341,7 +347,8 @@ export function render(ctx) {
       b.disabled = true;
       b.textContent = 'Setting the line…';
       try { await nextRound(D, match); store.save(); ctx.go('reveal'); } catch (err) { b.disabled = false; b.textContent = 'Next round'; ctx.fail(err); }
-    } else if (b.id === 'series') renderSeries();
+    } else if (b.id === 'arcade-back') ctx.go('arcade', { view: backView(match) });
+    else if (b.id === 'series') renderSeries();
     else if (b.id === 'share') {
       const how = await shareResult(match, r, standings(r, r.scoring));
       if (how === 'downloaded') toast('Result image saved');
